@@ -1,0 +1,18 @@
+{
+  "name": "FitX CrossFit Forge — Dynamic Athletic Coach",
+  "short_name": "FitX Forge",
+  "description": "Dynamic & static 45-minute CrossFit and overall athleticism coach tailored for FitX Cross-Fitness area and hotel travel, with built-in lower-back armor and WOD timers.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b0f17",
+  "theme_color": "#0b0f17",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
