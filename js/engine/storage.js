@@ -11,6 +11,7 @@ export const DEFAULT_STATE = {
     durationMin: 45,          // 30 | 45 | 60
     backStatus: 'green',      // 'green' | 'yellow' | 'red'
     focus: 'auto',            // 'auto' | 'full_body' | 'legs' | 'back_pull' | 'push' | 'cardio_core'
+    voiceMode: 'voice',       // 'voice' | 'beeps' | 'mute'
     soundEnabled: true
   },
   benchmarks: {

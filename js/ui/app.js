@@ -14,6 +14,11 @@ import {
   resolveWorkout
 } from '../engine/coach.js';
 import {
+  GuidedSessionRunner,
+  buildWorkoutTimeline,
+  formatMMSS
+} from '../engine/session.js';
+import {
   exportStateJSON,
   getLocalDateISO,
   importStateJSON,
@@ -21,23 +26,22 @@ import {
   saveState
 } from '../engine/storage.js';
 import { WorkoutTimer } from '../engine/timer.js';
+import { VoiceCoach } from '../engine/voice.js';
 import { getExerciseMeta, renderExerciseAnimation } from './animations.js';
 
 // =========================================================
 // APPLICATION STATE
 // =========================================================
 let state = loadState();
-let activeTab = 'train';       // 'train' | 'plans' | 'timer' | 'me'
+let activeTab = 'train';        // 'train' | 'plans' | 'timer' | 'me'
 let planningDateISO = getLocalDateISO();
 let manualArchetypeId = null;
-
-// Guided Workout Player state
-let playerActive = false;
-let playerBlockIdx = 0;        // 0..3
-let playerExIdx = 0;           // 0..items.length-1
-let showScaleTips = false;
 let showFullPreview = false;
 let selectedStaticPreview = state.settings.staticDays || 3;
+
+// Live Guided Workout Player state
+let liveActive = false;
+let liveWorkout = null;
 
 const mainEl = document.getElementById('main-content');
 const phasePillEl = document.getElementById('btn-phase-pill');
@@ -48,14 +52,34 @@ const toastEl = document.getElementById('toast');
 
 let toastTimer = null;
 
-// Built-in CrossFit Gym Timer (powers BOTH inline player timer & standalone Timer tab)
-const timer = new WorkoutTimer({
-  onTick: (snap) => updateTimerDOM(snap),
-  onFinish: (snap) => {
-    showToast(`⏱️ ${snap.label} done! Great work.`);
-    updateTimerDOM(snap);
+// Voice Coach (Web Speech API + Web Audio beeps, 100% offline)
+const voice = new VoiceCoach();
+voice.setMode(state.settings.voiceMode || 'voice');
+
+// Live Guided Session Runner (drives automatic exercise-to-exercise transitions)
+const runner = new GuidedSessionRunner({
+  voice,
+  onUpdate: (snap) => updateLiveDOM(snap),
+  onSegmentChange: () => {
+    if (liveActive) renderLivePlayer();
   },
-  onStateChange: (snap) => updateTimerDOM(snap)
+  onComplete: () => {
+    if (liveActive && liveWorkout) {
+      const completed = liveWorkout;
+      exitLivePlayer(false);
+      openLogModal(completed);
+    }
+  }
+});
+
+// Standalone CrossFit Gym Timer (for the Timer tab)
+const timer = new WorkoutTimer({
+  onTick: (snap) => updateStandaloneTimerDOM(snap),
+  onFinish: (snap) => {
+    showToast(`⏱️ ${snap.label} finished!`);
+    updateStandaloneTimerDOM(snap);
+  },
+  onStateChange: (snap) => updateStandaloneTimerDOM(snap)
 });
 timer.soundEnabled = state.settings.soundEnabled !== false;
 
@@ -87,7 +111,7 @@ function showToast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.remove('hidden');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2800);
+  toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
 }
 
 function openModal(html) {
@@ -109,7 +133,7 @@ modalBackdrop.addEventListener('click', (e) => {
 // =========================================================
 function updateTopBar() {
   const envObj = ENVIRONMENTS[state.settings.environment] || ENVIRONMENTS.fitx_rig;
-  phasePillEl.textContent = `Level ${state.settings.phase}`;
+  phasePillEl.textContent = `Lv ${state.settings.phase}`;
   envPillEl.textContent = envObj.shortName;
 
   document.querySelectorAll('.nav-item').forEach((btn) => {
@@ -122,8 +146,8 @@ envPillEl.addEventListener('click', () => openEnvironmentModal());
 
 document.querySelectorAll('.nav-item').forEach((btn) => {
   btn.addEventListener('click', () => {
+    if (liveActive) exitLivePlayer(false);
     activeTab = btn.dataset.tab;
-    if (activeTab !== 'train') playerActive = false;
     updateTopBar();
     render();
     window.scrollTo({ top: 0, behavior: 'instant' });
@@ -150,17 +174,33 @@ function getCurrentRecommendationAndWorkout() {
   return { rec, workout };
 }
 
-function startGuidedWorkout(workout, startBlockIdx = 0) {
-  playerActive = true;
-  playerBlockIdx = startBlockIdx;
-  playerExIdx = 0;
-  showScaleTips = false;
-  const block = workout.blocks[playerBlockIdx];
-  if (block?.timer) {
-    timer.configure(block.timer);
+function launchLiveWorkout(workout, startBlockIdx = 0) {
+  // MUST unlock speech & Web Audio synchronously inside tap event for mobile Safari/Chrome
+  voice.setMode(state.settings.voiceMode || 'voice');
+  voice.unlock();
+
+  const segments = buildWorkoutTimeline(workout);
+  let startIndex = 0;
+  if (startBlockIdx > 0) {
+    const found = segments.findIndex((s) => s.blockIdx === startBlockIdx && s.kind !== 'rest');
+    if (found >= 0) startIndex = found;
   }
-  render();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+
+  liveWorkout = workout;
+  liveActive = true;
+  document.body.classList.add('live-player-open');
+
+  runner.load(segments, startIndex);
+  renderLivePlayer();
+  runner.start();
+}
+
+function exitLivePlayer(shouldRender = true) {
+  runner.stop();
+  liveActive = false;
+  liveWorkout = null;
+  document.body.classList.remove('live-player-open');
+  if (shouldRender) render();
 }
 
 // =========================================================
@@ -168,42 +208,50 @@ function startGuidedWorkout(workout, startBlockIdx = 0) {
 // =========================================================
 function render() {
   updateTopBar();
-  if (activeTab === 'train') {
-    if (playerActive) renderGuidedPlayer();
-    else renderTrainHome();
-  } else if (activeTab === 'plans') {
-    renderPlans();
-  } else if (activeTab === 'timer') {
-    renderTimer();
-  } else if (activeTab === 'me') {
-    renderMe();
+  if (liveActive) {
+    renderLivePlayer();
+    return;
   }
+  if (activeTab === 'train') renderTrainHome();
+  else if (activeTab === 'plans') renderPlans();
+  else if (activeTab === 'timer') renderTimer();
+  else if (activeTab === 'me') renderMe();
 }
 
 // =========================================================
-// TAB 1A: CALM, SIMPLE TRAIN HOME SCREEN
+// TAB 1: MOBILE-FIRST TRAIN HOME SCREEN
 // =========================================================
 function renderTrainHome() {
   const todayISO = getLocalDateISO();
   const isCustomDate = planningDateISO !== todayISO;
   const { rec, workout } = getCurrentRecommendationAndWorkout();
 
-  // Pick 3 signature exercises from Blocks B & C for visual preview thumbnails
   const previewItems = [
     ...(workout.blocks[1]?.items || []),
     ...(workout.blocks[2]?.items || []),
     ...(workout.blocks[0]?.items || [])
   ].slice(0, 3);
 
-  const simpleStepLabels = ['Warm-Up', 'Strength', 'Conditioning', 'Stretch'];
+  const simpleSteps = ['Warm-Up', 'Strength', 'Conditioning', 'Stretch'];
+  const levelShort = `Level ${state.settings.phase}`;
+  const voiceBadge =
+    state.settings.voiceMode === 'voice'
+      ? '🗣️ Voice Coach On'
+      : state.settings.voiceMode === 'beeps'
+        ? '🔔 Beeps Only'
+        : '🔇 Muted';
 
   mainEl.innerHTML = `
-    <!-- 1. Simple 3-Question Check-In -->
+    <!-- Compact Daily Setup Card -->
     <section class="card">
-      <div class="setup-row two-col">
+      <div class="setup-stack">
+        <!-- Row 1: Lower Back Check-In -->
         <div>
           <div class="field-label">
             <span>How does your lower back feel?</span>
+            <button class="link-btn" id="btn-change-date" type="button">
+              ${isCustomDate ? `📅 ${escapeHTML(planningDateISO)} (Reset)` : '🗓️ Test date'}
+            </button>
           </div>
           <div class="segmented" role="group" aria-label="Lower back check-in">
             <button type="button" data-back="green" class="${state.settings.backStatus === 'green' ? 'active-green' : ''}">🟢 Good</button>
@@ -212,68 +260,78 @@ function renderTrainHome() {
           </div>
         </div>
 
+        <!-- Row 2: Time & Level side-by-side (fits cleanly on 360px+ phones) -->
+        <div class="setup-two">
+          <div>
+            <div class="field-label"><span>Time</span></div>
+            <div class="segmented" role="group" aria-label="Workout length">
+              ${[30, 45, 60]
+                .map(
+                  (m) => `<button type="button" data-dur="${m}" class="${state.settings.durationMin === m ? 'active' : ''}">${m}m</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <div>
+            <div class="field-label"><span>Level</span></div>
+            <div class="segmented" role="group" aria-label="Difficulty level">
+              ${[1, 2, 3, 4]
+                .map(
+                  (lv) => `<button type="button" data-lv="${lv}" class="${state.settings.phase === lv ? 'active-accent' : ''}">L${lv}</button>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <!-- Row 3: Focus Picker -->
         <div>
           <div class="field-label">
-            <span>How long today?</span>
-            <button class="link-btn" id="btn-change-date" type="button" style="padding:0; font-size:11.5px">
-              ${isCustomDate ? `📅 ${escapeHTML(planningDateISO)} (Reset)` : '🗓️ Test another day'}
-            </button>
+            <span>What do you want to train?</span>
+            ${manualArchetypeId ? `<button class="link-btn" id="btn-reset-auto" type="button">↩ Smart Pick</button>` : `<span class="small muted">Auto skips tired muscles</span>`}
           </div>
-          <div class="segmented" role="group" aria-label="Workout length">
-            ${[30, 45, 60]
-              .map(
-                (m) => `<button type="button" data-dur="${m}" class="${state.settings.durationMin === m ? 'active' : ''}">${m} min</button>`
-              )
-              .join('')}
+          <div class="focus-grid" role="group" aria-label="Training focus">
+            ${FOCUS_OPTIONS.map((f) => {
+              const isSel = !manualArchetypeId && (state.settings.focus || 'auto') === f.id;
+              return `
+                <button type="button" class="focus-chip ${isSel ? 'selected' : ''}" data-focus="${f.id}">
+                  <span class="focus-icon" aria-hidden="true">${f.icon}</span>
+                  <span>${escapeHTML(f.label)}</span>
+                </button>
+              `;
+            }).join('')}
           </div>
         </div>
-      </div>
 
-      <div style="margin-top:14px">
-        <div class="field-label">
-          <span>What do you want to train?</span>
-          ${manualArchetypeId ? `<button class="link-btn" id="btn-reset-auto" type="button" style="padding:0">↩ Back to Smart Pick</button>` : `<span class="small muted">Smart Pick avoids tired muscles</span>`}
-        </div>
-        <div class="focus-grid" role="group" aria-label="Training focus">
-          ${FOCUS_OPTIONS.map((f) => {
-            const isSel = !manualArchetypeId && (state.settings.focus || 'auto') === f.id;
-            return `
-              <button type="button" class="focus-chip ${isSel ? 'selected' : ''}" data-focus="${f.id}">
-                <span class="focus-icon" aria-hidden="true">${f.icon}</span>
-                <span>${escapeHTML(f.label)}</span>
-              </button>
-            `;
-          }).join('')}
-        </div>
-      </div>
-
-      <!-- Visual Muscle Recovery Strip -->
-      <div style="margin-top:14px">
-        <div class="field-label">
-          <span>Body Recovery Status</span>
-          <span class="small muted">Tap any fresh area to switch</span>
-        </div>
-        <div class="recovery-grid">
-          ${MUSCLE_GROUPS.map((g) => {
-            const st = rec.muscleRecovery[g.id];
-            const dot = st.status === 'fresh' ? '🟢' : st.status === 'recent' ? '🟡' : '🔴';
-            return `
-              <button type="button" class="rec-pill" data-focus="${g.id}" title="Switch focus to ${escapeHTML(g.label)}">
-                <span class="rec-pill-name">${escapeHTML(g.label)}</span>
-                <span class="rec-pill-state ${st.status}">${dot} ${escapeHTML(st.badge)}</span>
-              </button>
-            `;
-          }).join('')}
+        <!-- Row 4: Live Muscle Recovery Status -->
+        <div>
+          <div class="field-label">
+            <span>Body Recovery</span>
+            <span class="small muted">Tap to pick</span>
+          </div>
+          <div class="recovery-grid">
+            ${MUSCLE_GROUPS.map((g) => {
+              const st = rec.muscleRecovery[g.id];
+              const dot = st.status === 'fresh' ? '🟢' : st.status === 'recent' ? '🟡' : '🔴';
+              return `
+                <button type="button" class="rec-pill" data-focus="${g.id}">
+                  <span class="rec-pill-name">${escapeHTML(g.label)}</span>
+                  <span class="rec-pill-state ${st.status}">${dot} ${escapeHTML(st.badge)}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- 2. Today's Recommended Workout Card -->
+    <!-- Today's Ready-to-Run Workout Card -->
     <section class="card card-hero">
       <div class="hero-top">
         <span class="pill pill-accent">${escapeHTML(rec.headline)}</span>
         <span class="pill pill-cyan">${escapeHTML(workout.envInfo.shortName)}</span>
-        <span class="pill pill-neutral">${workout.totalMinutes} min</span>
+        <span class="pill pill-neutral">${escapeHTML(levelShort)}</span>
       </div>
 
       <h1 class="hero-title">${escapeHTML(workout.title)}</h1>
@@ -282,11 +340,11 @@ function renderTrainHome() {
       ${rec.warning ? `<div class="callout-warn">⚠️ ${escapeHTML(rec.warning)}</div>` : ''}
       ${
         state.settings.backStatus === 'yellow'
-          ? `<div class="callout-warn">🟡 <strong>Tight Back Mode:</strong> Heavy hinges &amp; jumps are automatically swapped to spine-safe moves today.</div>`
+          ? `<div class="callout-warn">🟡 <strong>Tight Back Mode:</strong> Swapped heavy hinges &amp; jumps for spine-safe moves.</div>`
           : ''
       }
 
-      <!-- Animated Visual Preview of Today's Key Moves -->
+      <!-- Animated Previews -->
       <div class="thumb-strip">
         ${previewItems
           .map(
@@ -300,38 +358,38 @@ function renderTrainHome() {
           .join('')}
       </div>
 
-      <!-- 4-Step Overview (Tap any step to jump straight there) -->
+      <!-- 4-Step Auto Flow (Tap any step to start right there!) -->
       <div class="journey-grid">
         ${workout.blocks
           .map(
             (b, idx) => `
           <button type="button" class="journey-step" data-start-step="${idx}">
-            <span class="journey-step-num">Step ${idx + 1}</span>
-            <span class="journey-step-name">${escapeHTML(simpleStepLabels[idx] || b.title)}</span>
-            <span class="journey-step-time">${b.minutes} min • ${b.items.length} moves</span>
+            <span class="journey-step-num">${idx + 1}. ${escapeHTML(simpleSteps[idx] || b.title)}</span>
+            <span class="journey-step-name">${b.minutes} min • ${b.items.length} moves</span>
+            <span class="journey-step-time">${b.timer?.mode === 'amrap' || b.timer?.mode === 'fortime' ? 'Self-paced WOD' : 'Auto-guided'}</span>
           </button>
         `
           )
           .join('')}
       </div>
 
-      <!-- Single Clear Primary CTA -->
-      <button type="button" id="btn-start-guided" class="btn btn-primary btn-full">
-        ▶ Start Guided Workout (${workout.totalMinutes} min)
+      <!-- Giant Clear Start Button reflecting Level, Focus, Time & Voice -->
+      <button type="button" id="btn-start-guided" class="start-cta">
+        <span class="start-cta-main">▶ Start ${escapeHTML(levelShort)} • ${escapeHTML(workout.shortTitle)} (${workout.totalMinutes}m)</span>
+        <span class="start-cta-sub">Auto-advances step-by-step • ${escapeHTML(voiceBadge)}</span>
       </button>
 
-      <div class="btn-row" style="margin-top:10px">
+      <div class="btn-row" style="margin-top:9px">
         <button type="button" id="btn-toggle-list" class="btn btn-ghost btn-sm" style="flex:1">
-          ${showFullPreview ? '▲ Hide Full List' : '👀 Preview All Exercises'}
+          ${showFullPreview ? '▲ Hide Exercises' : '👀 See All Moves'}
         </button>
-        <button type="button" id="btn-quick-log" class="btn btn-ghost btn-sm" style="flex:1">
-          ✅ Quick Log Done
+        <button type="button" id="btn-cycle-voice-home" class="btn btn-ghost btn-sm" style="flex:1">
+          ${escapeHTML(voiceBadge)}
         </button>
       </div>
     </section>
 
-    <!-- Optional Expanded Full Exercise List (with animated thumbnails) -->
-    ${showFullPreview ? renderFullPreviewList(workout, simpleStepLabels) : ''}
+    ${showFullPreview ? renderFullPreviewList(workout, simpleSteps) : ''}
   `;
 
   // Wire listeners
@@ -349,6 +407,15 @@ function renderTrainHome() {
       state.settings.durationMin = Number(btn.dataset.dur);
       saveState(state);
       render();
+    });
+  });
+
+  mainEl.querySelectorAll('[data-lv]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settings.phase = Number(btn.dataset.lv);
+      saveState(state);
+      render();
+      showToast(`Level ${state.settings.phase}: ${PHASES[state.settings.phase - 1].name.split(': ')[1]}`);
     });
   });
 
@@ -380,12 +447,12 @@ function renderTrainHome() {
   });
 
   document.getElementById('btn-start-guided')?.addEventListener('click', () => {
-    startGuidedWorkout(workout, 0);
+    launchLiveWorkout(workout, 0);
   });
 
   mainEl.querySelectorAll('[data-start-step]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      startGuidedWorkout(workout, Number(btn.dataset.startStep));
+      launchLiveWorkout(workout, Number(btn.dataset.startStep));
     });
   });
 
@@ -394,8 +461,9 @@ function renderTrainHome() {
     render();
   });
 
-  document.getElementById('btn-quick-log')?.addEventListener('click', () => {
-    openLogModal(workout);
+  document.getElementById('btn-cycle-voice-home')?.addEventListener('click', () => {
+    cycleVoiceMode();
+    render();
   });
 
   mainEl.querySelectorAll('[data-swap-slot]').forEach((btn) => {
@@ -407,17 +475,36 @@ function renderTrainHome() {
   });
 }
 
-function renderFullPreviewList(workout, simpleStepLabels) {
+function cycleVoiceMode() {
+  const order = ['voice', 'beeps', 'mute'];
+  const cur = state.settings.voiceMode || 'voice';
+  const next = order[(order.indexOf(cur) + 1) % order.length];
+  state.settings.voiceMode = next;
+  voice.setMode(next);
+  saveState(state);
+  if (next === 'voice') {
+    voice.unlock();
+    voice.speak('Voice coach enabled.');
+    showToast('🗣️ Voice Coach On');
+  } else if (next === 'beeps') {
+    voice.beep(880, 120, 0.25);
+    showToast('🔔 Beeps Only');
+  } else {
+    showToast('🔇 Audio Muted');
+  }
+}
+
+function renderFullPreviewList(workout, simpleSteps) {
   return workout.blocks
     .map(
       (b, idx) => `
     <section class="list-block">
       <div class="section-header" style="margin-bottom:2px">
         <div>
-          <span class="pill pill-cyan">Step ${idx + 1} • ${escapeHTML(simpleStepLabels[idx] || b.title)}</span>
-          <span class="small muted" style="margin-left:6px">${b.minutes} min</span>
+          <span class="pill pill-cyan">${idx + 1}. ${escapeHTML(simpleSteps[idx] || b.title)}</span>
+          <span class="small muted" style="margin-left:5px">${b.minutes}m</span>
         </div>
-        <button type="button" class="link-btn" data-start-step="${idx}">Start Step →</button>
+        <button type="button" class="link-btn" data-start-step="${idx}">Start here →</button>
       </div>
       <div class="small muted">${escapeHTML(b.format)}</div>
       ${b.items
@@ -430,8 +517,7 @@ function renderFullPreviewList(workout, simpleStepLabels) {
             <div class="ex-row-rx">${escapeHTML(item.rx)}</div>
             <div class="ex-row-meta">
               ${escapeHTML(item.equipment)}
-              ${item.swapBadge ? ` • <span style="color:var(--amber)">${escapeHTML(item.swapBadge)}</span>` : ''}
-              ${item.quickSwapIds.length ? ` • <button type="button" class="link-btn" style="padding:0; font-size:11.5px; color:var(--amber)" data-swap-slot="${escapeHTML(item.slotKey)}">Swap</button>` : ''}
+              ${item.quickSwapIds.length ? ` • <button type="button" class="link-btn" style="font-size:11px; color:var(--amber)" data-swap-slot="${escapeHTML(item.slotKey)}">Swap</button>` : ''}
             </div>
           </div>
         </div>
@@ -445,203 +531,263 @@ function renderFullPreviewList(workout, simpleStepLabels) {
 }
 
 // =========================================================
-// TAB 1B: GUIDED STEP-BY-STEP WORKOUT PLAYER
+// FULL-SCREEN LIVE AUTO-GUIDED WORKOUT PLAYER (100dvh FIT)
 // =========================================================
-function renderGuidedPlayer() {
-  const { workout } = getCurrentRecommendationAndWorkout();
-  const block = workout.blocks[playerBlockIdx] || workout.blocks[0];
-  if (playerExIdx >= block.items.length) playerExIdx = 0;
-  const item = block.items[playerExIdx];
-  const meta = getExerciseMeta(item.exId);
-  const snap = timer.getSnapshot();
+function renderLivePlayer() {
+  const snap = runner.getSnapshot();
+  const seg = snap.seg;
+  if (!seg) return;
 
-  const simpleStepLabels = ['Warm-Up', 'Strength', 'Conditioning', 'Stretch'];
-  const isLastBlock = playerBlockIdx === workout.blocks.length - 1;
-  const nextLabel = isLastBlock
-    ? '✅ Finish & Save Workout'
-    : `Next: ${simpleStepLabels[playerBlockIdx + 1] || 'Step ' + (playerBlockIdx + 2)} →`;
+  const isPaused = snap.status === 'paused';
+  const isWod = seg.kind === 'wod';
+  const voiceIcon =
+    state.settings.voiceMode === 'voice'
+      ? '🗣️ Voice'
+      : state.settings.voiceMode === 'beeps'
+        ? '🔔 Beeps'
+        : '🔇 Mute';
+
+  const statusPill =
+    seg.kind === 'prep'
+      ? `<span class="pill pill-cyan">⏳ GET READY</span>`
+      : seg.kind === 'rest'
+        ? `<span class="pill pill-amber">😮‍💨 REST / SETUP</span>`
+        : isWod
+          ? `<span class="pill pill-accent">🔥 WOD • Round ${snap.wodRound}</span>`
+          : `<span class="pill pill-accent">⚡ ${escapeHTML(seg.roundLabel)}</span>`;
 
   mainEl.innerHTML = `
-    <!-- Top Progress Bar -->
-    <section class="card" style="padding:13px 15px">
-      <div class="player-header" style="margin-bottom:10px">
-        <button type="button" id="btn-exit-player" class="btn btn-ghost btn-sm">← Overview</button>
-        <div style="text-align:right">
-          <div style="font-size:13px; font-weight:800">Step ${playerBlockIdx + 1} of ${workout.blocks.length} • ${escapeHTML(simpleStepLabels[playerBlockIdx] || block.title)}</div>
-          <div class="small muted">${escapeHTML(block.title)} (${block.minutes} min)</div>
+    <div class="live-shell ${isPaused ? 'live-paused' : ''}">
+      <!-- 1. Slim Top Bar -->
+      <div class="live-topbar">
+        <button type="button" id="btn-live-exit" class="btn btn-ghost btn-sm">✕ End</button>
+        <div class="live-progress-meta">
+          <div class="live-step-text">Lv ${liveWorkout.phaseInfo.id} • ${escapeHTML(seg.blockLabel)} (${snap.index + 1}/${snap.totalSegments})</div>
+          <div class="live-total-left" id="live-total-left">${escapeHTML(snap.totalRemainingClock)} total left</div>
         </div>
+        <button type="button" id="btn-live-voice" class="btn btn-secondary btn-sm">${voiceIcon}</button>
       </div>
 
-      <div class="step-dots">
-        ${workout.blocks
-          .map(
-            (_, idx) => `<div class="step-dot ${idx < playerBlockIdx ? 'done' : idx === playerBlockIdx ? 'active' : ''}"></div>`
-          )
-          .join('')}
+      <!-- 2. Overall Workout Progress -->
+      <div class="live-overall-bar">
+        <div class="live-overall-fill" id="live-overall-fill" style="width:${snap.overallPct}%"></div>
       </div>
-    </section>
 
-    <!-- Inline Block Format + Live Built-In Timer -->
-    <section class="card" style="padding:14px 15px">
-      <div style="font-size:13.5px; font-weight:750; margin-bottom:8px">${escapeHTML(block.format)}</div>
-      ${block.durationNote ? `<div class="small" style="color:var(--amber); margin-bottom:8px">💡 ${escapeHTML(block.durationNote)}</div>` : ''}
-
-      <div class="inline-timer-bar">
-        <div>
-          <div id="inline-timer-phase" class="small" style="color:var(--cyan); font-weight:800; text-transform:uppercase">${escapeHTML(snap.phaseText)}</div>
-          <div id="inline-timer-digits" class="inline-timer-clock">${escapeHTML(snap.displayTime)}</div>
+      <!-- 3. Central Stage Card (flex: 1, strictly fits inside mobile frame!) -->
+      <div class="live-stage kind-${seg.kind}">
+        <div class="live-stage-head">
+          ${statusPill}
+          <button type="button" id="btn-live-info" class="pill pill-neutral">ⓘ How-To / Swap</button>
         </div>
-        <div class="btn-row">
-          <button type="button" id="btn-inline-toggle" class="btn btn-primary btn-sm">
-            ${snap.status === 'running' || snap.status === 'countdown' ? '⏸ Pause' : '▶ Start'}
+
+        <div class="live-ex-title">${escapeHTML(snap.displayTitle)}</div>
+        <div class="live-ex-rx">${escapeHTML(snap.displayRx)}</div>
+
+        ${
+          isWod && seg.wodItems?.length
+            ? `
+          <div class="wod-pills">
+            ${seg.wodItems
+              .map(
+                (it, idx) => `<span class="wod-pill ${idx === snap.wodStationIdx ? 'active' : ''}">${idx + 1}. ${escapeHTML(it.name.split('(')[0].trim())}</span>`
+              )
+              .join('')}
+          </div>
+        `
+            : ''
+        }
+
+        <div class="live-anim-wrap">
+          ${renderExerciseAnimation(snap.displayExId, false)}
+        </div>
+
+        <div class="live-clock-row">
+          <div class="live-clock-digits" id="live-clock">${escapeHTML(snap.segClock)}</div>
+          <div class="live-seg-track">
+            <div class="live-seg-fill" id="live-seg-fill" style="width:${snap.segPct}%"></div>
+          </div>
+        </div>
+
+        <div class="live-cue-line">${escapeHTML(snap.displayCue)}</div>
+      </div>
+
+      <!-- 4. Always-Visible "Up Next" Bar -->
+      <div class="up-next-bar">
+        <span class="up-next-tag">Up Next</span>
+        <span class="up-next-val">${escapeHTML(snap.upNextText)}</span>
+      </div>
+
+      <!-- 5. Thumb-Friendly Controls -->
+      ${
+        isWod
+          ? `
+        <div class="live-controls wod-mode">
+          <button type="button" id="btn-live-prev" class="ctrl-icon-btn" title="Previous">⏮</button>
+          <button type="button" id="btn-live-wod-next" class="ctrl-main-btn">✓ Done → Next Move</button>
+          <button type="button" id="btn-live-toggle" class="ctrl-icon-btn" title="Pause / Resume">${isPaused ? '▶' : '⏸'}</button>
+          <button type="button" id="btn-live-skip" class="ctrl-icon-btn" title="Finish WOD block">⏭</button>
+        </div>
+      `
+          : `
+        <div class="live-controls">
+          <button type="button" id="btn-live-prev" class="ctrl-icon-btn" title="Previous step">⏮</button>
+          <button type="button" id="btn-live-toggle" class="ctrl-main-btn">
+            ${isPaused ? '▶ Resume' : '⏸ Pause'}
           </button>
-          <button type="button" id="btn-inline-reset" class="btn btn-secondary btn-sm">↺</button>
-        </div>
-      </div>
-    </section>
-
-    <!-- Exercise Visual Demo + Simple 3-Step Guide -->
-    <section class="card">
-      ${
-        block.items.length > 1
-          ? `
-        <div class="ex-tabs" style="margin-bottom:12px">
-          ${block.items
-            .map(
-              (ex, i) => `
-            <button type="button" class="ex-tab-btn ${i === playerExIdx ? 'active' : ''}" data-pick-ex="${i}">
-              ${i + 1}. ${escapeHTML(ex.name.split('(')[0].trim())}
-            </button>
-          `
-            )
-            .join('')}
+          <button type="button" id="btn-live-plus15" class="ctrl-icon-btn" title="Add 15 seconds">+15s</button>
+          <button type="button" id="btn-live-skip" class="ctrl-icon-btn" title="Skip to next">⏭</button>
         </div>
       `
-          : ''
       }
-
-      <!-- Animated Movement Demonstration -->
-      ${renderExerciseAnimation(item.exId, false)}
-
-      <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:12px">
-        <span class="pill pill-cyan">${escapeHTML(item.equipment)}</span>
-        <span class="pill pill-green">${escapeHTML(meta.muscles)}</span>
-        ${item.swapBadge ? `<span class="pill pill-amber">${escapeHTML(item.swapBadge)}</span>` : ''}
-      </div>
-
-      <h2 class="player-ex-title">${escapeHTML(item.name)}</h2>
-      <div class="player-rx">${escapeHTML(item.rx)}</div>
-
-      <ol class="step-list">
-        ${meta.steps.map((s) => `<li>${escapeHTML(s)}</li>`).join('')}
-      </ol>
-
-      <div class="btn-row" style="margin-top:14px">
-        ${
-          block.items.length > 1
-            ? `<button type="button" id="btn-next-ex" class="btn btn-secondary btn-sm">Next Move (${playerExIdx + 1}/${block.items.length}) →</button>`
-            : ''
-        }
-        <button type="button" id="btn-toggle-scale" class="btn btn-ghost btn-sm">
-          ${showScaleTips ? '▲ Hide Options' : '💡 Easier / Harder'}
-        </button>
-        ${
-          item.quickSwapIds.length
-            ? `<button type="button" id="btn-player-swap" class="btn btn-ghost btn-sm" style="color:var(--amber)">🔄 Swap</button>`
-            : ''
-        }
-      </div>
-
-      ${
-        showScaleTips
-          ? `
-        <div class="card-subtle" style="margin-top:12px; display:flex; flex-direction:column; gap:6px; font-size:13px">
-          <div><strong style="color:var(--green)">Make it easier:</strong> ${escapeHTML(item.scale)}</div>
-          <div><strong style="color:var(--accent)">Make it harder:</strong> ${escapeHTML(item.rxPlus)}</div>
-          <div><strong style="color:var(--cyan)">Coach note:</strong> ${escapeHTML(item.cue)}</div>
-        </div>
-      `
-          : ''
-      }
-    </section>
-
-    <!-- Bottom Step Navigation -->
-    <div class="player-footer">
-      <button type="button" id="btn-prev-step" class="btn btn-secondary">
-        ${playerBlockIdx === 0 ? '← Exit' : '← Back'}
-      </button>
-      <button type="button" id="btn-next-step" class="btn btn-primary">
-        ${escapeHTML(nextLabel)}
-      </button>
     </div>
   `;
 
-  document.getElementById('btn-exit-player')?.addEventListener('click', () => {
-    timer.pause();
-    playerActive = false;
-    render();
+  // Wire live controls
+  document.getElementById('btn-live-exit')?.addEventListener('click', () => {
+    runner.pause();
+    openLiveExitModal();
   });
 
-  document.getElementById('btn-inline-toggle')?.addEventListener('click', () => {
-    if (timer.status === 'running' || timer.status === 'countdown') timer.pause();
-    else timer.start();
-    updateTimerDOM(timer.getSnapshot());
+  document.getElementById('btn-live-voice')?.addEventListener('click', () => {
+    cycleVoiceMode();
+    renderLivePlayer();
   });
 
-  document.getElementById('btn-inline-reset')?.addEventListener('click', () => {
-    timer.stop(true);
+  document.getElementById('btn-live-info')?.addEventListener('click', () => {
+    const wasRunning = runner.status === 'running';
+    if (wasRunning) runner.pause();
+    openLiveExerciseInfoModal(snap, wasRunning);
   });
 
-  mainEl.querySelectorAll('[data-pick-ex]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      playerExIdx = Number(btn.dataset.pickEx);
-      showScaleTips = false;
-      renderGuidedPlayer();
+  document.getElementById('btn-live-toggle')?.addEventListener('click', () => {
+    if (runner.status === 'running') runner.pause();
+    else runner.resume();
+    renderLivePlayer();
+  });
+
+  document.getElementById('btn-live-prev')?.addEventListener('click', () => {
+    runner.prevSegment();
+  });
+
+  document.getElementById('btn-live-skip')?.addEventListener('click', () => {
+    runner.nextSegment();
+  });
+
+  document.getElementById('btn-live-plus15')?.addEventListener('click', () => {
+    runner.addSeconds(15);
+    showToast('+15 seconds added');
+  });
+
+  document.getElementById('btn-live-wod-next')?.addEventListener('click', () => {
+    runner.advanceWodStation();
+  });
+}
+
+// High-frequency 60fps DOM update (zero re-render flicker!)
+function updateLiveDOM(snap) {
+  if (!liveActive) return;
+  const clockEl = document.getElementById('live-clock');
+  if (!clockEl) return;
+  clockEl.textContent = snap.segClock;
+  const segFill = document.getElementById('live-seg-fill');
+  if (segFill) segFill.style.width = `${snap.segPct}%`;
+  const totalLeft = document.getElementById('live-total-left');
+  if (totalLeft) totalLeft.textContent = `${snap.totalRemainingClock} total left`;
+  const overallFill = document.getElementById('live-overall-fill');
+  if (overallFill) overallFill.style.width = `${snap.overallPct}%`;
+}
+
+function openLiveExerciseInfoModal(snap, wasRunning) {
+  const item = snap.activeItem;
+  const meta = getExerciseMeta(snap.displayExId);
+  const canSwap = item && item.quickSwapIds?.length > 0;
+
+  openModal(`
+    <div class="modal-header">
+      <h3>${escapeHTML(snap.displayTitle)}</h3>
+      <button type="button" class="close-btn" id="m-close">✕</button>
+    </div>
+    <div style="display:flex; flex-wrap:wrap; gap:6px">
+      <span class="pill pill-cyan">${escapeHTML(item?.equipment || 'Bodyweight')}</span>
+      <span class="pill pill-green">${escapeHTML(meta.muscles)}</span>
+    </div>
+    <div style="font-family:var(--font-mono); font-size:13px; color:var(--accent); font-weight:800">${escapeHTML(snap.displayRx)}</div>
+
+    <ol class="step-list">
+      ${meta.steps.map((s) => `<li>${escapeHTML(s)}</li>`).join('')}
+    </ol>
+
+    ${
+      item
+        ? `
+      <div class="card-subtle" style="font-size:12.5px; display:flex; flex-direction:column; gap:5px">
+        <div><strong style="color:var(--green)">Easier:</strong> ${escapeHTML(item.scale)}</div>
+        <div><strong style="color:var(--accent)">Harder:</strong> ${escapeHTML(item.rxPlus)}</div>
+      </div>
+    `
+        : ''
+    }
+
+    <div class="btn-row">
+      <button type="button" id="btn-info-resume" class="btn btn-primary" style="flex:1">▶ Back to Workout</button>
+      ${canSwap ? `<button type="button" id="btn-info-swap" class="btn btn-secondary">🔄 Swap</button>` : ''}
+    </div>
+  `);
+
+  const resumeBack = () => {
+    closeModal();
+    if (wasRunning) runner.resume();
+    renderLivePlayer();
+  };
+
+  document.getElementById('m-close').addEventListener('click', resumeBack);
+  document.getElementById('btn-info-resume').addEventListener('click', resumeBack);
+  document.getElementById('btn-info-swap')?.addEventListener('click', () => {
+    closeModal();
+    openSwapModal(item, () => {
+      // Rebuild live workout with swapped exercise while keeping current position
+      const { workout } = getCurrentRecommendationAndWorkout();
+      const prevIdx = runner.index;
+      liveWorkout = workout;
+      const newSegs = buildWorkoutTimeline(workout);
+      runner.load(newSegs, Math.min(prevIdx, newSegs.length - 1));
+      if (wasRunning) runner.start();
+      renderLivePlayer();
     });
   });
+}
 
-  document.getElementById('btn-next-ex')?.addEventListener('click', () => {
-    playerExIdx = (playerExIdx + 1) % block.items.length;
-    showScaleTips = false;
-    renderGuidedPlayer();
+function openLiveExitModal() {
+  openModal(`
+    <div class="modal-header">
+      <h3>End Workout?</h3>
+      <button type="button" class="close-btn" id="m-close">✕</button>
+    </div>
+    <div class="small muted">Save your workout so Body Recovery updates for next time, or resume right where you paused.</div>
+    <button type="button" id="btn-exit-save" class="btn btn-primary btn-full">✅ Finish &amp; Save Workout</button>
+    <button type="button" id="btn-exit-resume" class="btn btn-secondary btn-full">▶ Resume Workout</button>
+    <button type="button" id="btn-exit-discard" class="btn btn-ghost btn-full" style="color:var(--red)">Exit Without Saving</button>
+  `);
+
+  document.getElementById('m-close').addEventListener('click', () => {
+    closeModal();
+    runner.resume();
+    renderLivePlayer();
   });
-
-  document.getElementById('btn-toggle-scale')?.addEventListener('click', () => {
-    showScaleTips = !showScaleTips;
-    renderGuidedPlayer();
+  document.getElementById('btn-exit-resume').addEventListener('click', () => {
+    closeModal();
+    runner.resume();
+    renderLivePlayer();
   });
-
-  document.getElementById('btn-player-swap')?.addEventListener('click', () => {
-    openSwapModal(item);
+  document.getElementById('btn-exit-save').addEventListener('click', () => {
+    const w = liveWorkout;
+    closeModal();
+    exitLivePlayer(true);
+    if (w) openLogModal(w);
   });
-
-  document.getElementById('btn-prev-step')?.addEventListener('click', () => {
-    timer.stop(false);
-    if (playerBlockIdx === 0) {
-      playerActive = false;
-      render();
-    } else {
-      playerBlockIdx--;
-      playerExIdx = 0;
-      showScaleTips = false;
-      if (workout.blocks[playerBlockIdx]?.timer) timer.configure(workout.blocks[playerBlockIdx].timer);
-      render();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
-  });
-
-  document.getElementById('btn-next-step')?.addEventListener('click', () => {
-    timer.stop(false);
-    if (isLastBlock) {
-      openLogModal(workout);
-    } else {
-      playerBlockIdx++;
-      playerExIdx = 0;
-      showScaleTips = false;
-      if (workout.blocks[playerBlockIdx]?.timer) timer.configure(workout.blocks[playerBlockIdx].timer);
-      render();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+  document.getElementById('btn-exit-discard').addEventListener('click', () => {
+    closeModal();
+    exitLivePlayer(true);
   });
 }
 
@@ -660,7 +806,7 @@ function renderPlans() {
           ⚡ Dynamic (Adapts)
         </button>
         <button type="button" id="btn-mode-stat" class="${state.settings.mode === 'static' ? 'active-accent' : ''}">
-          📅 Fixed Weekly (${state.settings.staticDays}x)
+          📅 Fixed (${state.settings.staticDays}x/wk)
         </button>
       </div>
       <div class="small muted" style="margin-top:8px">
@@ -675,12 +821,12 @@ function renderPlans() {
     <section class="card">
       <div class="section-header">
         <div>
-          <h2 style="font-size:18px">Weekly Schedule Templates</h2>
-          <div class="small muted">Pick how many days per week you want to train</div>
+          <h2 style="font-size:17px">Weekly Templates</h2>
+          <div class="small muted">Pick how many days/week you want to train</div>
         </div>
       </div>
 
-      <div class="segmented" style="margin-bottom:12px">
+      <div class="segmented" style="margin-bottom:10px">
         ${[2, 3, 4, 5, 6]
           .map(
             (n) => `<button type="button" data-plan-days="${n}" class="${selectedStaticPreview === n ? 'active-accent' : ''}">${n}x</button>`
@@ -688,11 +834,11 @@ function renderPlans() {
           .join('')}
       </div>
 
-      <div class="card-subtle" style="margin-bottom:12px">
-        <div style="font-weight:800; font-size:14.5px; margin-bottom:4px">${escapeHTML(plan.name)}</div>
-        <div class="small muted" style="margin-bottom:10px">${escapeHTML(plan.bestFor)}</div>
+      <div class="card-subtle" style="margin-bottom:10px">
+        <div style="font-weight:800; font-size:14px; margin-bottom:4px">${escapeHTML(plan.name)}</div>
+        <div class="small muted" style="margin-bottom:9px">${escapeHTML(plan.bestFor)}</div>
         <button type="button" id="btn-activate-static" class="btn btn-primary btn-sm">
-          ${state.settings.mode === 'static' && state.settings.staticDays === selectedStaticPreview ? '✓ Using This Fixed Schedule' : `Follow This ${plan.daysPerWeek}-Day Plan`}
+          ${state.settings.mode === 'static' && state.settings.staticDays === selectedStaticPreview ? '✓ Active Fixed Plan' : `Use This ${plan.daysPerWeek}-Day Plan`}
         </button>
       </div>
 
@@ -755,7 +901,7 @@ function renderPlans() {
     state.settings.focus = 'auto';
     manualArchetypeId = null;
     saveState(state);
-    showToast(`Now following ${selectedStaticPreview}-Day Weekly Plan`);
+    showToast(`Following ${selectedStaticPreview}-Day Plan`);
     renderPlans();
   });
 
@@ -763,10 +909,9 @@ function renderPlans() {
     btn.addEventListener('click', () => {
       manualArchetypeId = btn.dataset.loadArch;
       activeTab = 'train';
-      playerActive = false;
       updateTopBar();
       render();
-      showToast(`Opened ${ARCHETYPES[manualArchetypeId].shortTitle}`);
+      showToast(`Loaded ${ARCHETYPES[manualArchetypeId].shortTitle}`);
     });
   });
 }
@@ -787,12 +932,12 @@ function renderTimer() {
       </div>
 
       <div class="btn-row" style="justify-content:center">
-        <button id="btn-timer-toggle" class="btn btn-primary" style="min-width:140px" type="button">
+        <button id="btn-timer-toggle" class="btn btn-primary" style="min-width:130px" type="button">
           ${snap.status === 'running' || snap.status === 'countdown' ? '⏸ Pause' : '▶ Start'}
         </button>
         <button id="btn-timer-reset" class="btn btn-secondary" type="button">↺ Reset</button>
         <button id="btn-timer-sound" class="btn btn-ghost" type="button">
-          ${state.settings.soundEnabled ? '🔊 Sound On' : '🔇 Muted'}
+          ${state.settings.soundEnabled ? '🔊 Sound' : '🔇 Mute'}
         </button>
       </div>
     </section>
@@ -803,8 +948,8 @@ function renderTimer() {
         ${[
           ['emom', 'EMOM'],
           ['amrap', 'AMRAP'],
-          ['fortime', 'For Time'],
-          ['intervals', 'Intervals'],
+          ['fortime', 'Time'],
+          ['intervals', 'Intvl'],
           ['countdown', 'Rest']
         ]
           .map(
@@ -830,7 +975,7 @@ function renderTimer() {
   document.getElementById('btn-timer-toggle')?.addEventListener('click', () => {
     if (timer.status === 'running' || timer.status === 'countdown') timer.pause();
     else timer.start();
-    updateTimerDOM(timer.getSnapshot());
+    updateStandaloneTimerDOM(timer.getSnapshot());
   });
 
   document.getElementById('btn-timer-reset')?.addEventListener('click', () => timer.stop(true));
@@ -904,7 +1049,7 @@ function bindTimerInputListeners() {
       seconds: secs ? Number(secs.value) : undefined
     });
     timer.label = timer.getDefaultLabel();
-    updateTimerDOM(timer.getSnapshot());
+    updateStandaloneTimerDOM(timer.getSnapshot());
   };
 
   document.getElementById('ti-mins')?.addEventListener('change', (e) => {
@@ -913,7 +1058,7 @@ function bindTimerInputListeners() {
     if (secInput) secInput.value = s;
     timer.configure({ seconds: s });
     timer.label = timer.getDefaultLabel();
-    updateTimerDOM(timer.getSnapshot());
+    updateStandaloneTimerDOM(timer.getSnapshot());
   });
 
   ['ti-interval', 'ti-rounds', 'ti-work', 'ti-rest', 'ti-secs'].forEach((id) => {
@@ -921,27 +1066,16 @@ function bindTimerInputListeners() {
   });
 }
 
-function updateTimerDOM(snap) {
-  // Standalone Timer Tab elements
+function updateStandaloneTimerDOM(snap) {
   const digitsEl = document.getElementById('timer-digits');
-  if (digitsEl) {
-    document.getElementById('timer-phase').textContent = snap.phaseText;
-    document.getElementById('timer-phase').className = `timer-phase-label ${snap.phaseKind}`;
-    digitsEl.textContent = snap.displayTime;
-    document.getElementById('timer-sub').textContent = snap.subText;
-    document.getElementById('timer-bar').style.width = `${snap.progressPct}%`;
-    const btn = document.getElementById('btn-timer-toggle');
-    if (btn) btn.textContent = snap.status === 'running' || snap.status === 'countdown' ? '⏸ Pause' : '▶ Start';
-  }
-
-  // Inline Guided Player Timer elements
-  const inlineDigits = document.getElementById('inline-timer-digits');
-  if (inlineDigits) {
-    inlineDigits.textContent = snap.displayTime;
-    document.getElementById('inline-timer-phase').textContent = snap.phaseText;
-    const btn = document.getElementById('btn-inline-toggle');
-    if (btn) btn.textContent = snap.status === 'running' || snap.status === 'countdown' ? '⏸ Pause' : '▶ Start';
-  }
+  if (!digitsEl) return;
+  document.getElementById('timer-phase').textContent = snap.phaseText;
+  document.getElementById('timer-phase').className = `timer-phase-label ${snap.phaseKind}`;
+  digitsEl.textContent = snap.displayTime;
+  document.getElementById('timer-sub').textContent = snap.subText;
+  document.getElementById('timer-bar').style.width = `${snap.progressPct}%`;
+  const btn = document.getElementById('btn-timer-toggle');
+  if (btn) btn.textContent = snap.status === 'running' || snap.status === 'countdown' ? '⏸ Pause' : '▶ Start';
 }
 
 // =========================================================
@@ -955,53 +1089,39 @@ function renderMe() {
   const envObj = ENVIRONMENTS[state.settings.environment] || ENVIRONMENTS.fitx_rig;
 
   mainEl.innerHTML = `
-    <section class="stats-grid four-col">
-      <div class="stat-box">
-        <div class="stat-value">${state.history.length}</div>
-        <div class="stat-label">Workouts Done</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-value" style="color:var(--cyan)">${escapeHTML(state.benchmarks.strictPullups || '4')}</div>
-        <div class="stat-label">Strict Pull-Ups</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-value" style="color:var(--green)">${evalP.percentComplete}%</div>
-        <div class="stat-label">Level ${state.settings.phase}</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-value" style="color:var(--amber)">${greenRate}</div>
-        <div class="stat-label">Good Back Days</div>
-      </div>
+    <section class="stats-grid">
+      <div class="stat-box"><div class="stat-value">${state.history.length}</div><div class="stat-label">Workouts Done</div></div>
+      <div class="stat-box"><div class="stat-value" style="color:var(--cyan)">${escapeHTML(state.benchmarks.strictPullups || '4')}</div><div class="stat-label">Strict Pull-Ups</div></div>
+      <div class="stat-box"><div class="stat-value" style="color:var(--green)">${evalP.percentComplete}%</div><div class="stat-label">Level ${state.settings.phase}</div></div>
+      <div class="stat-box"><div class="stat-value" style="color:var(--amber)">${greenRate}</div><div class="stat-label">Good Back Days</div></div>
     </section>
 
-    <!-- Level & Equipment Quick Settings -->
-    <section class="card" style="display:flex; flex-direction:column; gap:10px">
+    <section class="card" style="display:flex; flex-direction:column; gap:9px">
       <div class="plan-day" style="margin:0">
-        <div>
-          <div class="plan-day-title">Current Level: ${escapeHTML(evalP.phaseObj.name)}</div>
-          <div class="plan-day-sub">${evalP.sessionsInPhase} / ${evalP.targetSessions} workouts • ${escapeHTML(evalP.phaseObj.pullupGoal)}</div>
+        <div style="min-width:0">
+          <div class="plan-day-title">Level ${state.settings.phase}: ${escapeHTML(evalP.phaseObj.name.split(': ')[1] || evalP.phaseObj.name)}</div>
+          <div class="plan-day-sub">${evalP.sessionsInPhase}/${evalP.targetSessions} workouts • ${escapeHTML(evalP.phaseObj.pullupGoal)}</div>
         </div>
         <button type="button" id="btn-me-phase" class="btn btn-secondary btn-sm">Change</button>
       </div>
 
       <div class="plan-day" style="margin:0">
-        <div>
-          <div class="plan-day-title">Gym / Hotel Setup: ${escapeHTML(envObj.shortName)}</div>
+        <div style="min-width:0">
+          <div class="plan-day-title">Gym / Hotel: ${escapeHTML(envObj.shortName)}</div>
           <div class="plan-day-sub">${escapeHTML(envObj.name)}</div>
         </div>
         <button type="button" id="btn-me-env" class="btn btn-secondary btn-sm">Switch</button>
       </div>
     </section>
 
-    <!-- Recent Workouts & Past Session Logger -->
     <section class="card">
       <div class="section-header">
-        <h3 style="font-size:16px">Workout History (${sorted.length})</h3>
-        <button type="button" id="btn-log-past" class="btn btn-primary btn-sm">+ Log Past Workout</button>
+        <h3 style="font-size:15.5px">Workout History (${sorted.length})</h3>
+        <button type="button" id="btn-log-past" class="btn btn-primary btn-sm">+ Log Past</button>
       </div>
       ${
         sorted.length === 0
-          ? `<div class="small muted">No workouts logged yet. Tap <strong>+ Log Past Workout</strong> (for example: log "Back & Pull" on Monday) to see Smart Pick adapt automatically!</div>`
+          ? `<div class="small muted">No workouts logged yet. Tap <strong>+ Log Past</strong> (e.g. Back &amp; Pull on Monday) to see Smart Pick adapt automatically!</div>`
           : `<div class="day-list">
               ${sorted
                 .slice(0, 15)
@@ -1013,12 +1133,12 @@ function renderMe() {
                     <div class="history-item">
                       <div class="history-top">
                         <div>
-                          <div style="font-weight:800; font-size:14px">${escapeHTML(title)}</div>
-                          <div class="small muted">${escapeHTML(formatFriendlyDate(h.dateISO, todayISO))} • Level ${h.phase || 1}</div>
+                          <div style="font-weight:800; font-size:13.5px">${escapeHTML(title)}</div>
+                          <div class="small muted">${escapeHTML(formatFriendlyDate(h.dateISO, todayISO))} • Lv ${h.phase || 1}</div>
                         </div>
-                        <div style="display:flex; align-items:center; gap:8px">
+                        <div style="display:flex; align-items:center; gap:7px">
                           <span class="pill pill-neutral">${backEmoji}</span>
-                          <button type="button" class="link-btn" style="color:var(--red)" data-del-log="${escapeHTML(h.id)}" title="Delete">✕</button>
+                          <button type="button" class="link-btn" style="color:var(--red)" data-del-log="${escapeHTML(h.id)}">✕</button>
                         </div>
                       </div>
                       ${h.score ? `<div class="small" style="color:var(--accent)">${escapeHTML(h.score)}</div>` : ''}
@@ -1030,58 +1150,47 @@ function renderMe() {
       }
     </section>
 
-    <!-- Quick Benchmarks -->
     <section class="card">
-      <div class="section-header">
-        <h3 style="font-size:16px">Your Personal Bests</h3>
-      </div>
+      <div class="section-header"><h3 style="font-size:15.5px">Personal Bests</h3></div>
       <div class="timer-inputs" style="margin-top:0">
-        <div class="field"><label for="bm-pullups">Max Strict Pull-Ups</label><input id="bm-pullups" type="number" min="0" max="50" value="${escapeHTML(state.benchmarks.strictPullups)}" /></div>
-        <div class="field"><label for="bm-squat">Squat Weight</label><input id="bm-squat" type="text" value="${escapeHTML(state.benchmarks.gobletOrFrontSquatKg)}" placeholder="e.g. 2x16kg" /></div>
-        <div class="field"><label for="bm-row">2K Row Time</label><input id="bm-row" type="text" value="${escapeHTML(state.benchmarks.row2kTime)}" placeholder="e.g. 7:45" /></div>
-        <div class="field"><label for="bm-back">Back Hold (sec)</label><input id="bm-back" type="number" min="0" max="300" value="${escapeHTML(state.benchmarks.sorensenHoldSec)}" placeholder="e.g. 45" /></div>
+        <div class="field"><label for="bm-pullups">Max Pull-Ups</label><input id="bm-pullups" type="number" min="0" max="50" value="${escapeHTML(state.benchmarks.strictPullups)}" /></div>
+        <div class="field"><label for="bm-squat">Squat Load</label><input id="bm-squat" type="text" value="${escapeHTML(state.benchmarks.gobletOrFrontSquatKg)}" placeholder="2x16kg" /></div>
+        <div class="field"><label for="bm-row">2K Row</label><input id="bm-row" type="text" value="${escapeHTML(state.benchmarks.row2kTime)}" placeholder="7:45" /></div>
+        <div class="field"><label for="bm-back">Back Hold (s)</label><input id="bm-back" type="number" min="0" max="300" value="${escapeHTML(state.benchmarks.sorensenHoldSec)}" placeholder="45" /></div>
       </div>
-      <button type="button" id="btn-save-bm" class="btn btn-secondary btn-sm" style="margin-top:12px">💾 Save Personal Bests</button>
+      <button type="button" id="btn-save-bm" class="btn btn-secondary btn-sm" style="margin-top:10px">💾 Save</button>
     </section>
 
-    <!-- Concise Collapsible Guide -->
-    <section class="card" style="display:flex; flex-direction:column; gap:8px">
-      <h3 style="font-size:16px; margin-bottom:2px">Quick Guide (FitX &amp; Back Care)</h3>
-
+    <section class="card" style="display:flex; flex-direction:column; gap:7px">
+      <h3 style="font-size:15.5px; margin-bottom:2px">Quick Guide</h3>
       <details class="guide-details">
         <summary>🛡️ How this heals your lower back</summary>
         <ul class="guide-list">
-          <li>Every session opens with spine-safe core bracing (McGill Big 3 / Dead Bugs) and finishes with rig hangs + hip openers.</li>
-          <li>Use FitX’s <strong>45° back extension bench</strong> for flat neutral holds first (never over-arching), then add reps &amp; plates.</li>
-          <li>Tap <strong>🟡 Tight</strong> or <strong>🔴 Hurts</strong> anytime on Train and the workout instantly adapts.</li>
+          <li>Every session opens with spine-safe core bracing and finishes with rig hangs + hip openers.</li>
+          <li>Use FitX’s <strong>45° back extension bench</strong> for flat neutral holds first (no arching), then add reps &amp; plates.</li>
+          <li>Tap <strong>🟡 Tight</strong> or <strong>🔴 Hurts</strong> on Train and the session adapts instantly.</li>
         </ul>
       </details>
-
       <details class="guide-details">
-        <summary>🧗 Pull-Ups (3–5 → 15+) &amp; Squats Roadmap</summary>
+        <summary>🧗 Pull-Ups (3–5 → 15+) &amp; Squats</summary>
         <ul class="guide-list">
-          <li><strong>Pull-Ups:</strong> Level 1 uses crisp sets of 2–3 reps (never to ugly failure) + ring rows + your bands. Level 4 clips FitX’s dip belt around your waist.</li>
-          <li><strong>Squats:</strong> Front-loaded squats (Goblet → Double KB Front Squat) protect your back while building strong legs for CrossFit &amp; running.</li>
+          <li><strong>Pull-Ups:</strong> Level 1 builds clean sets of 2–3 reps + ring rows + bands. Level 4 adds FitX’s dip belt.</li>
+          <li><strong>Squats:</strong> Front-loaded squats (Goblet → Double KB Front Squat) protect your back while building strong legs.</li>
         </ul>
       </details>
-
       <details class="guide-details">
         <summary>🏃 Running, Swimming &amp; Hotel Travel</summary>
         <ul class="guide-list">
-          <li>Concept2 Rowing + Air Bike Zone 2 + strict pulling + split squats directly build running &amp; swimming stamina.</li>
-          <li>Pack 2 resistance bands in your suitcase and tap <strong>FitX Rig → Hotel Gym / Hotel Room</strong> in the top-right corner!</li>
+          <li>Concept2 Rowing + Air Bike Zone 2 + strict pulling + split squats directly transfer to running &amp; swimming.</li>
+          <li>Pack 2 resistance bands and switch top-right to <strong>Hotel Gym</strong> or <strong>Hotel Room</strong>.</li>
         </ul>
       </details>
     </section>
 
-    <!-- Backup -->
     <section class="card">
-      <div class="section-header" style="margin-bottom:6px">
-        <h3 style="font-size:15px">Backup Data</h3>
-      </div>
       <div class="btn-row">
-        <button type="button" id="btn-export" class="btn btn-secondary btn-sm">⬇ Export Backup</button>
-        <label class="btn btn-ghost btn-sm" style="cursor:pointer">
+        <button type="button" id="btn-export" class="btn btn-secondary btn-sm" style="flex:1">⬇ Export Backup</button>
+        <label class="btn btn-ghost btn-sm" style="flex:1; cursor:pointer">
           ⬆ Import Backup
           <input id="input-import" type="file" accept="application/json" style="display:none" />
         </label>
@@ -1146,7 +1255,7 @@ function renderMe() {
 function openPhaseModal() {
   openModal(`
     <div class="modal-header">
-      <h3>Choose Difficulty Level</h3>
+      <h3>Choose Level (1–4)</h3>
       <button type="button" class="close-btn" id="m-close">✕</button>
     </div>
     ${PHASES.map(
@@ -1207,7 +1316,7 @@ function openEnvironmentModal() {
   });
 }
 
-function openSwapModal(item) {
+function openSwapModal(item, onAfterSwap = null) {
   const options = [...new Set([item.originalExId, ...item.quickSwapIds])]
     .map((id) => EXERCISES[id])
     .filter(Boolean);
@@ -1242,8 +1351,9 @@ function openSwapModal(item) {
       else state.todayProgress.manualSwaps[item.slotKey] = targetId;
       saveState(state);
       closeModal();
-      render();
       showToast(`Swapped to ${EXERCISES[targetId].name}`);
+      if (onAfterSwap) onAfterSwap();
+      else render();
     });
   });
 }
@@ -1252,9 +1362,9 @@ function openDatePreviewModal() {
   const today = new Date();
   const quickDates = [
     { label: 'Today', offset: 0 },
-    { label: 'Tomorrow (+1d)', offset: 1 },
+    { label: '+1 Day', offset: 1 },
     { label: '+2 Days', offset: 2 },
-    { label: 'Next Week (+7d)', offset: 7 }
+    { label: '+7 Days', offset: 7 }
   ].map((q) => {
     const d = new Date(today);
     d.setDate(d.getDate() + q.offset);
@@ -1266,7 +1376,6 @@ function openDatePreviewModal() {
       <h3>Preview Another Day</h3>
       <button type="button" class="close-btn" id="m-close">✕</button>
     </div>
-    <div class="small muted">See how Smart Pick adapts tomorrow, in 2 days, or next week:</div>
     <div class="btn-row">
       ${quickDates.map((q) => `<button type="button" class="btn btn-secondary btn-sm" data-qdate="${q.iso}">${q.label}</button>`).join('')}
     </div>
@@ -1274,7 +1383,7 @@ function openDatePreviewModal() {
       <label for="pick-date-input">Specific Date</label>
       <input id="pick-date-input" type="date" value="${escapeHTML(planningDateISO)}" />
     </div>
-    <button type="button" id="btn-apply-date" class="btn btn-primary btn-full">Preview This Date</button>
+    <button type="button" id="btn-apply-date" class="btn btn-primary btn-full">Preview</button>
   `);
 
   document.getElementById('m-close').addEventListener('click', closeModal);
@@ -1303,7 +1412,7 @@ function openLogModal(workout) {
       <h3>Workout Complete! 🎉</h3>
       <button type="button" class="close-btn" id="m-close">✕</button>
     </div>
-    <div style="font-weight:800; color:var(--accent)">${escapeHTML(workout.title)}</div>
+    <div style="font-weight:800; color:var(--accent)">Level ${workout.phaseInfo.id} • ${escapeHTML(workout.title)}</div>
 
     <div class="timer-inputs" style="margin-top:0">
       <div class="field"><label for="log-date">Date</label><input id="log-date" type="date" value="${escapeHTML(planningDateISO)}" /></div>
@@ -1341,7 +1450,6 @@ function openLogModal(workout) {
       score: document.getElementById('log-score').value.trim(),
       notes: ''
     });
-    playerActive = false;
     manualArchetypeId = null;
     state.settings.focus = 'auto';
     saveState(state);
@@ -1361,7 +1469,7 @@ function openPastLogModal() {
       <h3>Log a Past Workout</h3>
       <button type="button" class="close-btn" id="m-close">✕</button>
     </div>
-    <div class="small muted">Log what you did earlier this week so Smart Pick rests those muscles next time.</div>
+    <div class="small muted">Log what you trained earlier this week so Smart Pick rests those muscles next time.</div>
 
     <div class="field">
       <label for="past-arch">What Did You Train?</label>
@@ -1407,7 +1515,6 @@ function openPastLogModal() {
     saveState(state);
     closeModal();
     activeTab = 'train';
-    playerActive = false;
     showToast('Logged! Check how Smart Pick adapted.');
     render();
   });

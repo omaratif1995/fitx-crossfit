@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fitx-forge-v2';
+const CACHE_NAME = 'fitx-forge-v3';
 const ASSETS = [
   './',
   './index.html',
@@ -8,8 +8,10 @@ const ASSETS = [
   './js/data/exercises.js',
   './js/data/program.js',
   './js/engine/coach.js',
+  './js/engine/session.js',
   './js/engine/storage.js',
   './js/engine/timer.js',
+  './js/engine/voice.js',
   './js/ui/animations.js',
   './js/ui/app.js'
 ];
