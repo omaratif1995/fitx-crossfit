@@ -10,6 +10,7 @@ export const DEFAULT_STATE = {
     environment: 'fitx_rig',  // 'fitx_rig' | 'fitx_full' | 'hotel_gym' | 'hotel_room'
     durationMin: 45,          // 30 | 45 | 60
     backStatus: 'green',      // 'green' | 'yellow' | 'red'
+    focus: 'auto',            // 'auto' | 'full_body' | 'legs' | 'back_pull' | 'push' | 'cardio_core'
     soundEnabled: true
   },
   benchmarks: {

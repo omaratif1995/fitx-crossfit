@@ -84,14 +84,17 @@ export const PHASES = [
 export const ARCHETYPES = {
   A1: {
     id: 'A1',
-    code: 'Day 1',
-    shortTitle: 'Squat + Pull + Metcon',
-    title: 'Squat Strength, Strict Pull-Ups & Couplet Metcon',
+    code: 'Legs & Squats',
+    shortTitle: 'Legs & Squats',
+    title: 'Legs, Squats & Conditioning',
+    focusKey: 'legs',
+    primaryMuscles: ['legs'],
+    secondaryMuscles: ['back_pull', 'cardio_core'],
     pillar: true,
-    category: 'Strength + Metcon',
+    category: 'Legs + Strength',
     color: 'accent',
     fatigueTags: ['quads', 'pull', 'grip', 'metcon'],
-    athleticCarryover: 'Builds deep squat mechanics, dead-hang pull-up strength, and CrossFit class leg-lung stamina.',
+    athleticCarryover: 'Builds deep squats, strong legs for running, pull-up control, and CrossFit stamina.',
     phases: {
       1: {
         rpe: 'RPE 6.5–7 (Crisp form, leave 2 reps in the tank)',
@@ -268,14 +271,17 @@ export const ARCHETYPES = {
 
   A2: {
     id: 'A2',
-    code: 'Day 2',
-    shortTitle: 'Engine & Spine Armor',
-    title: 'Zone 2 Aerobic Engine, Back Armor & Rings Push',
+    code: 'Cardio & Core',
+    shortTitle: 'Cardio & Back Care',
+    title: 'Cardio Engine, Core & Back Armor',
+    focusKey: 'cardio_core',
+    primaryMuscles: ['cardio_core'],
+    secondaryMuscles: ['push'],
     pillar: false,
-    category: 'Engine + Back Care',
+    category: 'Cardio + Back Care',
     color: 'cyan',
     fatigueTags: ['aerobic', 'push', 'core'],
-    athleticCarryover: 'Directly builds running & swimming aerobic base while actively healing and bulletproofing your lower back.',
+    athleticCarryover: 'Builds running & swimming stamina while actively strengthening and soothing your lower back.',
     phases: {
       1: {
         rpe: 'RPE 6–7 (Zero lower-back strain; leave feeling better than you walked in)',
@@ -450,14 +456,17 @@ export const ARCHETYPES = {
 
   A3: {
     id: 'A3',
-    code: 'Day 3',
-    shortTitle: 'Hinge + Overhead + WOD',
-    title: 'Posterior Chain, Overhead Strength & Classic CrossFit Triplet',
+    code: 'Push & Shoulders',
+    shortTitle: 'Push & Shoulders',
+    title: 'Push, Shoulders & Hip Power',
+    focusKey: 'push',
+    primaryMuscles: ['push'],
+    secondaryMuscles: ['legs'],
     pillar: true,
-    category: 'Strength + Metcon',
+    category: 'Push + Power',
     color: 'amber',
     fatigueTags: ['hinge', 'shoulders', 'metcon'],
-    athleticCarryover: 'Builds hip-drive power (running sprint/swim flip turn), strong shoulders, and classic CrossFit triplet toughness.',
+    athleticCarryover: 'Builds strong shoulders, pushing power, hip drive, and classic CrossFit triplet conditioning.',
     phases: {
       1: {
         rpe: 'RPE 6.5–7 (Groove pain-free hip hinge — NEVER round lumbar)',
@@ -632,14 +641,17 @@ export const ARCHETYPES = {
 
   A4: {
     id: 'A4',
-    code: 'Day 4',
-    shortTitle: 'Gymnastics & Split Legs',
-    title: 'Rings, Rope & Pull-Up Skill + Single-Leg Power EMOM',
+    code: 'Back & Pull',
+    shortTitle: 'Back & Pull-Ups',
+    title: 'Back, Pull-Ups, Rings & Core',
+    focusKey: 'back_pull',
+    primaryMuscles: ['back_pull'],
+    secondaryMuscles: ['cardio_core'],
     pillar: true,
-    category: 'Gymnastics + Unilateral',
+    category: 'Back + Pulling',
     color: 'purple',
     fatigueTags: ['pull', 'push', 'unilateral-legs', 'grip'],
-    athleticCarryover: 'Builds single-leg running stability, ring/rope upper-body control, lean athletic upper physique, and stall-bar core.',
+    athleticCarryover: 'Focuses on pull-ups, upper/lower back strength, climbing rope grip, and swimming pull endurance.',
     phases: {
       1: {
         rpe: 'RPE 6.5–7 (Skill mastery & joint-friendly unilateral legs)',
@@ -820,14 +832,17 @@ export const ARCHETYPES = {
 
   A5: {
     id: 'A5',
-    code: 'Day 5',
-    shortTitle: 'Threshold & Sandbag',
-    title: 'Lactate Threshold Intervals & Sandbag Athletic Grind',
+    code: 'Full Body',
+    shortTitle: 'Full Body Grind',
+    title: 'Full Body Conditioning & Sandbag',
+    focusKey: 'full_body',
+    primaryMuscles: ['legs', 'back_pull', 'push', 'cardio_core'],
+    secondaryMuscles: [],
     pillar: false,
-    category: 'Threshold + Odd Object',
+    category: 'Full Body Engine',
     color: 'red',
     fatigueTags: ['threshold', 'full-body-grind', 'posterior-moderate'],
-    athleticCarryover: 'Builds the "next gear" needed to hold pace in tough CrossFit WODs, fast 5K runs, and hard swimming intervals.',
+    athleticCarryover: 'Hits your whole body with rowing/bike intervals and sandbag work to build real race-pace CrossFit stamina.',
     phases: {
       1: {
         rpe: 'RPE 7–7.5 (Controlled aerobic-threshold intervals, tall posture)',
@@ -1000,14 +1015,17 @@ export const ARCHETYPES = {
 
   A6: {
     id: 'A6',
-    code: 'Day 6',
-    shortTitle: 'Benchmark & Mobility',
-    title: 'CrossFit Benchmark WOD + Athletic Stability & Mobility',
+    code: 'Challenge',
+    shortTitle: 'CrossFit Challenge',
+    title: 'Classic CrossFit Benchmark & Stretch',
+    focusKey: 'full_body',
+    primaryMuscles: ['legs', 'back_pull', 'push', 'cardio_core'],
+    secondaryMuscles: [],
     pillar: false,
-    category: 'Benchmark + Recovery',
+    category: 'Benchmark + Stretch',
     color: 'green',
     fatigueTags: ['benchmark', 'full-body'],
-    athleticCarryover: 'Measures your real progress against classic CrossFit benchmarks (Cindy, Fight Gone Bad, 2K Row) while fixing weak links.',
+    athleticCarryover: 'Tests your real fitness progress with classic CrossFit benchmarks (Cindy, Fight Gone Bad) plus deep recovery.',
     phases: {
       1: {
         rpe: 'RPE 7–7.5 (Establish clean baseline scores — log your result!)',

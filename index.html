@@ -7,8 +7,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Dynamic & static 45-min CrossFit and athleticism coach built for FitX Cross-Fitness area and hotel travel." />
-  <title>FitX CrossFit Forge — Dynamic Athletic Coach</title>
+  <meta name="description" content="Simple, dynamic 45-min CrossFit and athletic coach built for FitX Cross-Fitness and hotel travel." />
+  <title>FitX Forge — Simple CrossFit Coach</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
   <link rel="apple-touch-icon" href="./icon.svg" />
@@ -16,20 +16,20 @@
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Top Header -->
+    <!-- Simple Clean Top Bar -->
     <header class="topbar">
       <div class="brand">
         <img src="./icon.svg" alt="" class="brand-logo" width="32" height="32" />
         <div>
           <div class="brand-title">FITX FORGE</div>
-          <div class="brand-sub" id="topbar-subtitle">Dynamic CrossFit &amp; Athletic Coach</div>
+          <div class="brand-sub" id="topbar-subtitle">Smart CrossFit Coach</div>
         </div>
       </div>
       <div class="topbar-actions">
-        <button id="btn-phase-pill" class="pill pill-accent" type="button" title="Change training phase">
-          Phase 1
+        <button id="btn-phase-pill" class="pill pill-accent" type="button" title="Change difficulty level">
+          Level 1
         </button>
-        <button id="btn-env-pill" class="pill pill-cyan" type="button" title="Switch gym or hotel equipment">
+        <button id="btn-env-pill" class="pill pill-cyan" type="button" title="Switch FitX or Hotel equipment">
           FitX Rig
         </button>
       </div>
@@ -38,27 +38,23 @@
     <!-- Main Dynamic View Container -->
     <main id="main-content" class="main-content" aria-live="polite"></main>
 
-    <!-- Bottom Navigation -->
+    <!-- Clean 4-Tab Bottom Navigation -->
     <nav class="bottom-nav" aria-label="Main navigation">
-      <button class="nav-item active" data-tab="today" type="button">
+      <button class="nav-item active" data-tab="train" type="button">
         <span class="nav-icon" aria-hidden="true">⚡</span>
-        <span class="nav-label">Today</span>
+        <span class="nav-label">Train</span>
       </button>
       <button class="nav-item" data-tab="plans" type="button">
         <span class="nav-icon" aria-hidden="true">📅</span>
-        <span class="nav-label">Plans</span>
+        <span class="nav-label">Weekly</span>
       </button>
       <button class="nav-item" data-tab="timer" type="button">
         <span class="nav-icon" aria-hidden="true">⏱️</span>
         <span class="nav-label">Timer</span>
       </button>
-      <button class="nav-item" data-tab="progress" type="button">
-        <span class="nav-icon" aria-hidden="true">📈</span>
-        <span class="nav-label">Progress</span>
-      </button>
-      <button class="nav-item" data-tab="guide" type="button">
-        <span class="nav-icon" aria-hidden="true">🧭</span>
-        <span class="nav-label">Guide</span>
+      <button class="nav-item" data-tab="me" type="button">
+        <span class="nav-icon" aria-hidden="true">👤</span>
+        <span class="nav-label">Me</span>
       </button>
     </nav>
   </div>
