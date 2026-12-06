@@ -42,17 +42,123 @@ export const EXERCISES = {
   // =========================================================
   mcgill_big3: {
     id: 'mcgill_big3',
-    name: 'McGill Big 3 (Curl-Up + Side Plank + Bird-Dog)',
+    name: 'McGill Core Trio (3 Separate Moves)',
     equipment: 'Floor mat',
+    station: 'mat',
     backRisk: 'safe',
-    cue: 'Stiffen your abs like bracing for a punch before moving. Keep ribs stacked over pelvis; never yank the neck or arch the low back.',
+    cue: 'Runs automatically as 4 guided steps: Curl-Up → Left Side Plank → Right Side Plank → Bird-Dog.',
     scale: 'Shorten holds to 6 sec; bend bottom knee on side plank.',
-    rxPlus: '10 sec strict isometric holds with hard abdominal brace and slow nasal breaths.',
+    rxPlus: 'Hold each rep 10 sec with crisp abdominal brace.',
     alts: {
-      hotel_gym: { name: 'McGill Big 3 (Mat / Towel)', equipment: 'Floor mat' },
-      hotel_room: { name: 'McGill Big 3 (Floor)', equipment: 'Bodyweight' }
+      hotel_gym: { name: 'McGill Core Trio (Mat)', equipment: 'Floor mat' },
+      hotel_room: { name: 'McGill Core Trio (Floor)', equipment: 'Bodyweight' }
     },
     quickSwaps: ['dead_bug', 'pallof_press']
+  },
+  mcgill_curlup: {
+    id: 'mcgill_curlup',
+    name: 'McGill Curl-Up',
+    equipment: 'Floor mat',
+    station: 'mat',
+    backRisk: 'safe',
+    cue: 'One knee bent, hands flat under your lower back to preserve natural arch. Brace abs and lift head & shoulder blades just 2–3 cm off the floor for 8 sec holds.',
+    scale: 'Hold 6 sec per rep; keep neck relaxed.',
+    rxPlus: 'Hold 10 sec with elbows lifted slightly off the mat.',
+    alts: {
+      hotel_gym: { name: 'McGill Curl-Up', equipment: 'Floor mat' },
+      hotel_room: { name: 'McGill Curl-Up', equipment: 'Bodyweight' }
+    },
+    quickSwaps: ['dead_bug']
+  },
+  mcgill_sideplank_left: {
+    id: 'mcgill_sideplank_left',
+    name: 'Left Side Plank',
+    equipment: 'Floor mat',
+    station: 'mat',
+    backRisk: 'safe',
+    cue: 'Left elbow directly under left shoulder. Lift hips into one straight line from ankles to head, squeezing glutes and obliques.',
+    scale: 'Bend your bottom knee on the floor for a gentler hold.',
+    rxPlus: 'Stack feet cleanly and hold straight without hip drop.',
+    alts: {
+      hotel_gym: { name: 'Side Plank — Left Side', equipment: 'Floor mat' },
+      hotel_room: { name: 'Side Plank — Left Side', equipment: 'Bodyweight' }
+    },
+    quickSwaps: ['pallof_press']
+  },
+  mcgill_sideplank_right: {
+    id: 'mcgill_sideplank_right',
+    name: 'Right Side Plank',
+    equipment: 'Floor mat',
+    station: 'mat',
+    backRisk: 'safe',
+    cue: 'Right elbow directly under right shoulder. Lift hips into one straight line from ankles to head, breathing steadily behind braced abs.',
+    scale: 'Bend your bottom knee on the floor for a gentler hold.',
+    rxPlus: 'Stack feet cleanly and hold straight without hip drop.',
+    alts: {
+      hotel_gym: { name: 'Side Plank — Right Side', equipment: 'Floor mat' },
+      hotel_room: { name: 'Side Plank — Right Side', equipment: 'Bodyweight' }
+    },
+    quickSwaps: ['pallof_press']
+  },
+  mcgill_birddog: {
+    id: 'mcgill_birddog',
+    name: 'Bird-Dog (Alternating)',
+    equipment: 'Floor mat',
+    station: 'mat',
+    backRisk: 'safe',
+    cue: 'Hands under shoulders, knees under hips. Extend opposite arm & leg straight out (push heel back, not high up!) keeping your lower back flat like a tabletop.',
+    scale: 'Extend only the leg first while keeping both hands on mat.',
+    rxPlus: 'Make a tight fist, hold 8 sec per side without shifting hips.',
+    alts: {
+      hotel_gym: { name: 'Bird-Dog (Alternating)', equipment: 'Floor mat' },
+      hotel_room: { name: 'Bird-Dog (Alternating)', equipment: 'Bodyweight' }
+    },
+    quickSwaps: ['dead_bug']
+  },
+  scap_pullup: {
+    id: 'scap_pullup',
+    name: 'Scapular Pull-Ups',
+    equipment: 'Pull-up rig',
+    station: 'rig',
+    backRisk: 'safe',
+    cue: 'Hang from bar with arms completely straight. Pull your shoulder blades down and back to lift your chest slightly, hold 1 sec, then relax cleanly.',
+    scale: 'Keep toes lightly touching a box or use light resistance band.',
+    rxPlus: 'Pause 2 full seconds at the top of each scapular squeeze.',
+    alts: {
+      hotel_gym: { name: 'Scapular Pull-Downs', equipment: 'Cable / Band' },
+      hotel_room: { name: 'Banded Scapular Retractions', equipment: 'Resistance band' }
+    },
+    quickSwaps: ['shoulder_band_prep']
+  },
+  rig_hang: {
+    id: 'rig_hang',
+    name: 'Passive Rig Hang (Spine Relief)',
+    equipment: 'Pull-up rig / Stall bars',
+    station: 'rig',
+    backRisk: 'safe',
+    cue: 'Grip the pull-up bar gently and let gravity lengthen your lower back. Keep toes lightly touching floor or box if full weight feels too strong.',
+    scale: 'Keep feet lightly supporting half your weight.',
+    rxPlus: 'Relaxed full dead hang for 45–60 sec with slow nasal exhales.',
+    alts: {
+      hotel_gym: { name: 'Child’s Pose Lat Stretch', equipment: 'Floor mat' },
+      hotel_room: { name: 'Child’s Pose Spine Stretch', equipment: 'Bodyweight' }
+    },
+    quickSwaps: ['hip_9090']
+  },
+  hip_9090: {
+    id: 'hip_9090',
+    name: 'Half-Kneeling Hip Flexor Stretch',
+    equipment: 'Floor mat',
+    station: 'mat',
+    backRisk: 'safe',
+    cue: 'Kneel on one knee on the mat with front foot flat. Squeeze your back glute gently and shift hips slightly forward to open tight hip flexors from sitting. Switch legs halfway.',
+    scale: 'Keep torso upright and place hands on front thigh for balance.',
+    rxPlus: 'Reach the arm on your kneeling-leg side gently overhead for a deeper stretch.',
+    alts: {
+      hotel_gym: { name: 'Half-Kneeling Hip Flexor Stretch', equipment: 'Floor mat' },
+      hotel_room: { name: 'Half-Kneeling Hip Flexor Stretch', equipment: 'Bodyweight' }
+    },
+    quickSwaps: ['rig_hang']
   },
   dead_bug: {
     id: 'dead_bug',
@@ -114,15 +220,16 @@ export const EXERCISES = {
   },
   glute_bridge: {
     id: 'glute_bridge',
-    name: 'Single-Leg Glute Bridge / Stability Ball Hamstring Curl',
-    equipment: 'Floor mat / Stability ball',
+    name: 'Glute Bridge',
+    equipment: 'Floor mat',
+    station: 'mat',
     backRisk: 'safe',
-    cue: 'Tuck pelvis slightly (ribs down) before lifting hips so hamstrings and glutes do 100% of the work instead of the lower back.',
-    scale: 'Two-leg glute bridge with 3 sec squeeze at top.',
-    rxPlus: 'Feet on large stability ball — bridge up, curl ball in, control out slowly.',
+    cue: 'Tuck ribs down before lifting hips through your heels so glutes and hamstrings do 100% of the work instead of your lower back.',
+    scale: 'Two-leg glute bridge with 2 sec squeeze at top.',
+    rxPlus: 'Single-leg glute bridge or feet elevated on stability ball.',
     alts: {
-      hotel_gym: { name: 'Single-Leg Glute Bridge / DB Hip Thrust', equipment: 'Bench + DB' },
-      hotel_room: { name: 'Single-Leg Glute Bridge (3s top pause)', equipment: 'Bodyweight' }
+      hotel_gym: { name: 'Glute Bridge', equipment: 'Floor mat' },
+      hotel_room: { name: 'Glute Bridge', equipment: 'Bodyweight' }
     },
     quickSwaps: ['back_ext_iso', 'dead_bug']
   },
@@ -190,31 +297,33 @@ export const EXERCISES = {
   },
   spine_decompression: {
     id: 'spine_decompression',
-    name: 'Stall-Bar / Rig Passive Hang + 90/90 Hip & Thoracic Mobility',
-    equipment: 'Rig / Floor mat / Stability ball',
+    name: 'Spine Decompression (Hang + 90/90 Hips)',
+    equipment: 'Pull-up rig + Mat',
+    station: 'rig',
     backRisk: 'safe',
-    cue: '30–45 sec relaxed dead hang (feet lightly touching floor if needed) to decompress lumbar discs, followed by 90/90 hip switches and thoracic open-books.',
+    cue: 'Runs automatically as 2 separate steps: Passive Rig Hang followed by 90/90 Hip Mobility on the mat.',
     scale: 'Keep toes on floor during hang to control traction.',
-    rxPlus: 'Add couch stretch (hip flexor opener — key antidote to sitting!).',
+    rxPlus: 'Add couch stretch after 90/90 hips.',
     alts: {
-      hotel_gym: { name: 'Child’s Pose Lat Stretch + 90/90 Hip Flow + Couch Stretch', equipment: 'Floor mat' },
-      hotel_room: { name: 'Child’s Pose + 90/90 Hip Flow + Couch Stretch', equipment: 'Bodyweight' }
+      hotel_gym: { name: 'Spine Stretch & 90/90 Hips', equipment: 'Floor mat' },
+      hotel_room: { name: 'Spine Stretch & 90/90 Hips', equipment: 'Bodyweight' }
     },
-    quickSwaps: ['mcgill_big3']
+    quickSwaps: ['hip_9090']
   },
   shoulder_band_prep: {
     id: 'shoulder_band_prep',
-    name: 'Band Pull-Aparts + Scapular Pull-Ups + World’s Greatest Stretch',
-    equipment: 'Resistance band + Rig',
+    name: 'Resistance Band Pull-Aparts',
+    equipment: 'Resistance band',
+    station: 'rig',
     backRisk: 'safe',
-    cue: 'Wake up mid-back, lats, and hip flexors before pulling or pressing. Scapular pull-ups: arms straight, pull shoulder blades down and back.',
-    scale: 'Light band, smooth tempo.',
-    rxPlus: 'Add banded pass-throughs and overhead squat mobility with band.',
+    cue: 'Hold band straight in front at chest height. Pull band wide apart to your chest, squeezing shoulder blades cleanly together.',
+    scale: 'Hold band wider for lighter tension.',
+    rxPlus: 'Pause 2 seconds with shoulder blades squeezed at full stretch.',
     alts: {
-      hotel_gym: { name: 'Band Pull-Aparts + World’s Greatest Stretch', equipment: 'Resistance band' },
-      hotel_room: { name: 'Band Pull-Aparts + World’s Greatest Stretch', equipment: 'Resistance band' }
+      hotel_gym: { name: 'Resistance Band Pull-Aparts', equipment: 'Resistance band' },
+      hotel_room: { name: 'Resistance Band Pull-Aparts', equipment: 'Resistance band' }
     },
-    quickSwaps: ['mcgill_big3']
+    quickSwaps: ['scap_pullup']
   },
 
   // =========================================================

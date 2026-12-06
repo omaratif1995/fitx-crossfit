@@ -5,9 +5,45 @@
 export const EXERCISE_VISUAL_MAP = {
   // Spine, Core & Warm-up
   mcgill_big3: {
-    img: 'mcgill_big3',
+    img: 'mcgill_curlup',
     muscles: 'Deep Core • Lower Back',
-    steps: ['Curl-Up: one knee bent, hands under low back, lift head/shoulders slightly 8s.', 'Side Plank: elbow under shoulder, hips lifted into straight line 8s/side.', 'Bird-Dog: extend opposite arm & leg while keeping lower back flat 8s/side.']
+    steps: ['Auto-guides 1 exercise at a time: Curl-Up → Side Plank Left → Side Plank Right → Bird-Dog.', 'Hold every position strictly with a neutral lower back.', 'Never rush — slow controlled breathing on every hold.']
+  },
+  mcgill_curlup: {
+    img: 'mcgill_curlup',
+    muscles: 'Deep Abs • Spine Stability',
+    steps: ['Lie on your back with ONE knee bent and the other leg flat.', 'Slide both hands flat under your lower back to protect your natural arch.', 'Brace abs and lift head & shoulder blades just 2–3 cm off the floor; hold 8 sec, relax, repeat.']
+  },
+  mcgill_sideplank_left: {
+    img: 'mcgill_sideplank',
+    muscles: 'Left Obliques • Spine Armor',
+    steps: ['Place your LEFT elbow directly under your left shoulder.', 'Lift hips off the mat into one straight line from ankles to head.', 'Squeeze glutes & breathe steadily behind a braced core.']
+  },
+  mcgill_sideplank_right: {
+    img: 'mcgill_sideplank',
+    flipX: true,
+    muscles: 'Right Obliques • Spine Armor',
+    steps: ['Roll onto your RIGHT side with right elbow directly under your shoulder.', 'Lift hips cleanly into one straight line without sagging.', 'Keep chest proud and breathe steadily until the chime.']
+  },
+  mcgill_birddog: {
+    img: 'mcgill_birddog',
+    muscles: 'Lower Back • Glutes • Core',
+    steps: ['Start on hands and knees with a completely flat tabletop back.', 'Slowly reach opposite arm forward and push opposite heel straight back (not high up!).', 'Hold 6–8 sec without letting hips twist, then switch sides smoothly.']
+  },
+  scap_pullup: {
+    img: 'scap_pullup',
+    muscles: 'Lower Traps • Lats • Shoulders',
+    steps: ['Hang from the pull-up bar with completely straight arms.', 'Pull shoulder blades smoothly down and back so your chest rises slightly.', 'Pause 1 sec, lower back to a relaxed hang, and repeat cleanly.']
+  },
+  rig_hang: {
+    img: 'rig_hang',
+    muscles: 'Lumbar Decompression • Grip',
+    steps: ['Grip the pull-up bar gently (toes can lightly touch a box or floor).', 'Relax your torso and let gravity gently lengthen your lower back.', 'Take slow 4-second inhales and 6-second exhales.']
+  },
+  hip_9090: {
+    img: 'hip_9090',
+    muscles: 'Hip Flexors • Lower Back Relief',
+    steps: ['Kneel on one knee on the floor mat with front foot planted flat.', 'Squeeze your back glute gently and shift hips slightly forward (tall chest).', 'Hold calmly, then switch legs halfway through the timer.']
   },
   dead_bug: {
     img: 'dead_bug',
@@ -243,12 +279,13 @@ export function getExerciseMeta(exId) {
  * Renders the crisp 16:9 Start -> Finish illustrated exercise card.
  */
 export function renderExerciseAnimation(exId, compact = false) {
-  const { img } = getExerciseMeta(exId);
+  const { img, flipX } = getExerciseMeta(exId);
   const src = `./assets/exercises/${img}.webp`;
   const cls = compact ? 'ex-visual-frame ex-visual-sm' : 'ex-visual-frame';
+  const flipStyle = flipX ? ' style="transform:scaleX(-1)"' : '';
   return `
     <div class="${cls}">
-      <img src="${src}" alt="Start to finish exercise demonstration" class="ex-visual-img" loading="eager" decoding="async" />
+      <img src="${src}" alt="Start to finish exercise demonstration" class="ex-visual-img"${flipStyle} loading="eager" decoding="async" />
     </div>
   `;
 }

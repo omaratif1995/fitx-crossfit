@@ -853,7 +853,7 @@ export const ARCHETYPES = {
             timer: { mode: 'countdown', seconds: 420, label: 'Warm-Up' },
             items: [
               { exId: 'mcgill_big3', rx: '1 crisp circuit (8s holds)' },
-              { exId: 'glute_bridge', rx: '12 bridges + 10 air squats' },
+              { exId: 'glute_bridge', rx: '12 slow Glute Bridges (2s squeeze at top)' },
               { exId: 'c2_rower_z2', rx: '2 min progressive warm-up row' }
             ]
           },
@@ -1037,7 +1037,7 @@ export const ARCHETYPES = {
             items: [
               { exId: 'mcgill_big3', rx: '1 circuit (8s holds)' },
               { exId: 'shoulder_band_prep', rx: '15 pull-aparts + 6 scap pull-ups' },
-              { exId: 'air_bike_z2', rx: '2 min easy spin + 10 bodyweight squats' }
+              { exId: 'air_bike_z2', rx: '2 min easy warm-up spin' }
             ]
           },
           {
@@ -1055,7 +1055,7 @@ export const ARCHETYPES = {
             format: '2 unhurried rounds',
             timer: { mode: 'countdown', seconds: 720, label: 'Weak-Link Armor' },
             items: [
-              { exId: 'bosu_ankle_balance', rx: '30s/leg BOSU Single-Leg Balance + 15 slow calf raises' },
+              { exId: 'bosu_ankle_balance', rx: '30 sec per leg BOSU Single-Leg Balance' },
               { exId: 'back_ext_iso', rx: '30s neutral Sorensen Hold' },
               { exId: 'pallof_press', rx: '10/side Banded Pallof Press' }
             ]
@@ -1143,7 +1143,7 @@ export const ARCHETYPES = {
             timer: { mode: 'countdown', seconds: 540, label: 'Armor Finisher' },
             items: [
               { exId: 'back_ext_reps', rx: '12 controlled Back Extensions' },
-              { exId: 'bosu_ankle_balance', rx: '30s/leg BOSU balance + calf raises' }
+              { exId: 'bosu_ankle_balance', rx: '30 sec per leg BOSU Balance' }
             ]
           },
           {

@@ -52,7 +52,16 @@ const toastEl = document.getElementById('toast');
 
 let toastTimer = null;
 
-// Voice Coach (Web Speech API + Web Audio beeps, 100% offline)
+// Keep --app-h locked to the exact real visible height on Android Chrome, Samsung & iOS Safari!
+function syncVisualViewport() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty('--app-h', `${Math.round(h)}px`);
+}
+syncVisualViewport();
+window.addEventListener('resize', syncVisualViewport);
+window.visualViewport?.addEventListener('resize', syncVisualViewport);
+
+// Voice Coach (Natural Neural MP3s + Crisp Gym Chimes, 100% offline)
 const voice = new VoiceCoach();
 voice.setMode(state.settings.voiceMode || 'voice');
 
@@ -71,6 +80,7 @@ const runner = new GuidedSessionRunner({
     }
   }
 });
+runner.setPaceMode(state.settings.paceMode || 'auto');
 
 // Standalone CrossFit Gym Timer (for the Timer tab)
 const timer = new WorkoutTimer({
@@ -188,6 +198,8 @@ function launchLiveWorkout(workout, startBlockIdx = 0) {
 
   liveWorkout = workout;
   liveActive = true;
+  syncVisualViewport();
+  runner.setPaceMode(state.settings.paceMode || 'auto');
   document.body.classList.add('live-player-open');
 
   runner.load(segments, startIndex);
@@ -539,25 +551,44 @@ function renderLivePlayer() {
   if (!seg) return;
 
   const isPaused = snap.status === 'paused';
+  const isWaiting = snap.status === 'waiting';
   const isWod = seg.kind === 'wod';
+  const isRest = seg.kind === 'rest';
   const voiceIcon =
     state.settings.voiceMode === 'voice'
-      ? '🗣️ Voice'
+      ? '🗣️'
       : state.settings.voiceMode === 'beeps'
-        ? '🔔 Beeps'
-        : '🔇 Mute';
+        ? '🔔'
+        : '🔇';
+  const paceLabel = state.settings.paceMode === 'manual' ? '✋ Pace' : '⚡ Auto';
 
   const statusPill =
-    seg.kind === 'prep'
-      ? `<span class="pill pill-cyan">⏳ GET READY</span>`
-      : seg.kind === 'rest'
-        ? `<span class="pill pill-amber">😮‍💨 REST / SETUP</span>`
-        : isWod
-          ? `<span class="pill pill-accent">🔥 WOD • Round ${snap.wodRound}</span>`
-          : `<span class="pill pill-accent">⚡ ${escapeHTML(seg.roundLabel)}</span>`;
+    isWaiting
+      ? `<span class="pill pill-amber">✋ READY FOR NEXT</span>`
+      : isPaused
+        ? `<span class="pill pill-amber">⏸ PAUSED</span>`
+        : seg.kind === 'prep'
+          ? `<span class="pill pill-cyan">⏳ GET READY</span>`
+          : isRest
+            ? `<span class="pill pill-amber">🚶 TRANSITION / REST</span>`
+            : isWod
+              ? `<span class="pill pill-accent">🔥 WOD • Rd ${snap.wodRound}</span>`
+              : `<span class="pill pill-accent">⚡ ${escapeHTML(seg.roundLabel)}</span>`;
 
   const meta = getExerciseMeta(snap.displayExId);
   const item = snap.activeItem;
+
+  // Smart context-aware primary button in the bottom dock
+  let primaryDockBtn;
+  if (isWod) {
+    primaryDockBtn = `<button type="button" id="btn-live-wod-next" class="ctrl-main-btn">✓ Done → Next Move</button>`;
+  } else if (isWaiting) {
+    primaryDockBtn = `<button type="button" id="btn-live-skip" class="ctrl-main-btn">▶ Ready — Start Next</button>`;
+  } else if (isRest) {
+    primaryDockBtn = `<button type="button" id="btn-live-go-now" class="ctrl-main-btn">▶ I’m Ready — Go Now</button>`;
+  } else {
+    primaryDockBtn = `<button type="button" id="btn-live-toggle" class="ctrl-main-btn ${isPaused ? 'is-paused' : ''}">${isPaused ? '▶ Play / Resume' : '⏸ Pause'}</button>`;
+  }
 
   mainEl.innerHTML = `
     <div class="live-shell">
@@ -569,19 +600,22 @@ function renderLivePlayer() {
             <div class="live-step-text">Lv ${liveWorkout.phaseInfo.id} • ${escapeHTML(seg.blockLabel)} (${snap.index + 1}/${snap.totalSegments})</div>
             <div class="live-total-left" id="live-total-left">${escapeHTML(snap.totalRemainingClock)} total left</div>
           </div>
-          <button type="button" id="btn-live-voice" class="btn btn-secondary btn-sm">${voiceIcon}</button>
+          <div class="live-top-right">
+            <button type="button" id="btn-live-pace" class="btn btn-ghost btn-sm" title="Switch Auto-Flow vs My Pace">${paceLabel}</button>
+            <button type="button" id="btn-live-voice" class="btn btn-secondary btn-sm" title="Switch Voice / Chimes / Mute">${voiceIcon}</button>
+          </div>
         </div>
         <div class="live-overall-bar">
           <div class="live-overall-fill" id="live-overall-fill" style="width:${snap.overallPct}%"></div>
         </div>
       </div>
 
-      <!-- 2. Smoothly Scrollable Middle Content (fits on screen + scrolls freely if needed!) -->
+      <!-- 2. Smoothly Scrollable Middle Content -->
       <div class="live-scroll-area">
-        <div class="live-stage kind-${seg.kind}">
+        <div class="live-stage kind-${seg.kind} ${isPaused ? 'is-paused' : ''}">
           <div class="live-stage-head">
             ${statusPill}
-            <div style="display:flex; gap:6px; align-items:center">
+            <div style="display:flex; gap:5px; align-items:center; min-width:0">
               <span class="pill pill-cyan">${escapeHTML(item?.equipment || seg.equipment || 'Bodyweight')}</span>
               ${item?.quickSwapIds?.length ? `<button type="button" id="btn-live-swap" class="pill pill-amber">🔄 Swap</button>` : ''}
             </div>
@@ -604,19 +638,23 @@ function renderLivePlayer() {
               : ''
           }
 
-          <!-- Real 16:9 Start -> Finish Visual Representation -->
-          ${renderExerciseAnimation(snap.displayExId, false)}
+          <!-- Real 16:9 Single-Exercise Visual Card (double-tap left/right to prev/next) -->
+          <div class="live-visual-tapzone" id="live-visual-tapzone">
+            ${renderExerciseAnimation(snap.displayExId, false)}
+            ${isPaused ? `<div class="paused-overlay">⏸ PAUSED — TAP TO RESUME</div>` : ''}
+          </div>
 
-          <!-- Big Live Countdown -->
-          <div class="live-clock-row">
+          <!-- Big Live Countdown (Tap directly on timer to Pause/Play!) -->
+          <button type="button" id="btn-clock-tap" class="live-clock-btn" aria-label="Tap timer to pause or resume">
             <div class="live-clock-digits" id="live-clock">${escapeHTML(snap.segClock)}</div>
             <div class="live-seg-track">
               <div class="live-seg-fill" id="live-seg-fill" style="width:${snap.segPct}%"></div>
             </div>
-          </div>
+            <div class="gesture-hint">Tap timer to ${isPaused ? 'resume' : 'pause'} • Double-tap image edges to skip</div>
+          </button>
         </div>
 
-        <!-- Always-Available Clear 3-Step Form Guide & Scaling (scroll down anytime) -->
+        <!-- Always-Available Clear 3-Step Form Guide & Scaling -->
         <div class="live-steps-card">
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px">
             <span style="font-size:12px; font-weight:800; color:var(--text)">How to do it</span>
@@ -636,37 +674,32 @@ function renderLivePlayer() {
         </div>
       </div>
 
-      <!-- 3. Always-Visible Pinned Bottom Dock (Up Next + Controls) -->
+      <!-- 3. Always-Visible Pinned Bottom Dock (anchored inside real visualViewport!) -->
       <div class="live-bottom-dock">
         <div class="up-next-bar">
           <span class="up-next-tag">Up Next</span>
           <span class="up-next-val">${escapeHTML(snap.upNextText)}</span>
         </div>
 
-        ${
-          isWod
-            ? `
-          <div class="live-controls wod-mode">
-            <button type="button" id="btn-live-prev" class="ctrl-icon-btn" title="Previous">⏮</button>
-            <button type="button" id="btn-live-wod-next" class="ctrl-main-btn">✓ Done → Next Move</button>
-            <button type="button" id="btn-live-toggle" class="ctrl-icon-btn" title="Pause / Resume">${isPaused ? '▶' : '⏸'}</button>
-            <button type="button" id="btn-live-skip" class="ctrl-icon-btn" title="Finish WOD">⏭</button>
-          </div>
-        `
-            : `
-          <div class="live-controls">
-            <button type="button" id="btn-live-prev" class="ctrl-icon-btn" title="Previous step">⏮</button>
-            <button type="button" id="btn-live-toggle" class="ctrl-main-btn">
-              ${isPaused ? '▶ Resume' : '⏸ Pause'}
-            </button>
-            <button type="button" id="btn-live-plus15" class="ctrl-icon-btn" title="Add 15 seconds">+15s</button>
-            <button type="button" id="btn-live-skip" class="ctrl-icon-btn" title="Skip to next">⏭</button>
-          </div>
-        `
-        }
+        <div class="live-controls ${isWod ? 'wod-mode' : ''}">
+          <button type="button" id="btn-live-prev" class="ctrl-icon-btn" title="Previous">⏮</button>
+          ${primaryDockBtn}
+          ${
+            isWod || isRest
+              ? `<button type="button" id="btn-live-toggle-sec" class="ctrl-icon-btn" title="Pause / Resume">${isPaused ? '▶' : '⏸'}</button>`
+              : `<button type="button" id="btn-live-plus15" class="ctrl-icon-btn" title="Add 15 seconds">+15s</button>`
+          }
+          <button type="button" id="btn-live-skip-end" class="ctrl-icon-btn" title="Next step">⏭</button>
+        </div>
       </div>
     </div>
   `;
+
+  const togglePlayPause = () => {
+    if (runner.status === 'running') runner.pause();
+    else runner.resume();
+    renderLivePlayer();
+  };
 
   // Wire live controls
   document.getElementById('btn-live-exit')?.addEventListener('click', () => {
@@ -676,6 +709,15 @@ function renderLivePlayer() {
 
   document.getElementById('btn-live-voice')?.addEventListener('click', () => {
     cycleVoiceMode();
+    renderLivePlayer();
+  });
+
+  document.getElementById('btn-live-pace')?.addEventListener('click', () => {
+    const nextPace = state.settings.paceMode === 'manual' ? 'auto' : 'manual';
+    state.settings.paceMode = nextPace;
+    runner.setPaceMode(nextPace);
+    saveState(state);
+    showToast(nextPace === 'manual' ? '✋ My Pace: waits for you after each set' : '⚡ Auto-Flow: smooth hands-free timing');
     renderLivePlayer();
   });
 
@@ -693,28 +735,44 @@ function renderLivePlayer() {
     });
   });
 
-  document.getElementById('btn-live-toggle')?.addEventListener('click', () => {
-    if (runner.status === 'running') runner.pause();
-    else runner.resume();
-    renderLivePlayer();
+  // Tap clock or paused overlay to Play/Pause!
+  document.getElementById('btn-clock-tap')?.addEventListener('click', togglePlayPause);
+  document.getElementById('btn-live-toggle')?.addEventListener('click', togglePlayPause);
+  document.getElementById('btn-live-toggle-sec')?.addEventListener('click', togglePlayPause);
+
+  // Double-tap left/right half of visual card -> Prev / Next (or single tap while paused -> resume!)
+  let lastImgTap = 0;
+  document.getElementById('live-visual-tapzone')?.addEventListener('click', (e) => {
+    if (runner.status === 'paused') {
+      togglePlayPause();
+      return;
+    }
+    const now = Date.now();
+    if (now - lastImgTap < 340) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const isLeft = e.clientX - rect.left < rect.width * 0.45;
+      if (isLeft) {
+        runner.prevSegment();
+        showToast('⏮ Previous move');
+      } else {
+        runner.nextSegment();
+        showToast('⏭ Next move');
+      }
+      lastImgTap = 0;
+    } else {
+      lastImgTap = now;
+    }
   });
 
-  document.getElementById('btn-live-prev')?.addEventListener('click', () => {
-    runner.prevSegment();
-  });
-
-  document.getElementById('btn-live-skip')?.addEventListener('click', () => {
-    runner.nextSegment();
-  });
-
+  document.getElementById('btn-live-prev')?.addEventListener('click', () => runner.prevSegment());
+  document.getElementById('btn-live-skip')?.addEventListener('click', () => runner.nextSegment());
+  document.getElementById('btn-live-skip-end')?.addEventListener('click', () => runner.nextSegment());
+  document.getElementById('btn-live-go-now')?.addEventListener('click', () => runner.nextSegment());
   document.getElementById('btn-live-plus15')?.addEventListener('click', () => {
     runner.addSeconds(15);
     showToast('+15 seconds added');
   });
-
-  document.getElementById('btn-live-wod-next')?.addEventListener('click', () => {
-    runner.advanceWodStation();
-  });
+  document.getElementById('btn-live-wod-next')?.addEventListener('click', () => runner.advanceWodStation());
 }
 
 // High-frequency 60fps DOM update (zero re-render flicker!)

@@ -1,6 +1,9 @@
-// Guided Workout Timeline Compiler & Live Auto-Advancing Session Runner
-// Pairs every timed exercise & transition with natural pre-recorded neural voice MP3 clips!
+// Guided Workout Timeline Compiler & Live Session Runner (v5)
+// - Expands ALL compound moves (McGill Big 3, Band+Scap, Rig Hang+Hip Stretch) into 1-exercise-per-screen steps
+// - Calculates realistic FitX walk/setup transition times when moving between gym zones (Mat -> Rower = 25s!)
+// - Supports both Auto-Flow (hands-free) and My Pace (wait until user taps Ready/Next)
 
+import { EXERCISES } from '../data/exercises.js';
 import { getExerciseMeta } from '../ui/animations.js';
 
 const BLOCK_NAMES = ['Warm-Up', 'Strength', 'Conditioning', 'Stretch'];
@@ -14,10 +17,123 @@ function cleanCue(item) {
   return meta.steps?.[0] || item.cue || 'Keep core braced and move with control.';
 }
 
+export function getStationZone(exId) {
+  if (!exId) return 'mat';
+  if (exId.startsWith('c2_rower')) return 'rower';
+  if (exId.startsWith('air_bike')) return 'bike';
+  if (exId.startsWith('back_ext')) return 'back_bench';
+  if (['strict_pullup_cluster', 'weighted_pullup', 'banded_pullup', 'ring_row', 'ring_pushup', 'ring_dip', 'rope_climb', 'hanging_knee_raise', 'toes_to_bar', 'scap_pullup', 'rig_hang', 'pallof_press'].includes(exId)) {
+    return 'rig';
+  }
+  if (['box_jump', 'box_step_up', 'bulgarian_split_squat'].includes(exId)) return 'box';
+  if (['goblet_squat', 'double_kb_front_squat', 'sandbag_squat', 'cossack_squat', 'wall_ball', 'kb_thruster', 'half_kneeling_kb_press', 'double_kb_push_press', 'kb_rdl', 'kb_swing', 'sandbag_clean', 'sandbag_carry', 'suitcase_carry', 'battle_ropes'].includes(exId)) {
+    return 'weights';
+  }
+  return 'mat';
+}
+
+function getTransitionInfo(fromExId, toItem) {
+  const fromZone = getStationZone(fromExId);
+  const toZone = getStationZone(toItem?.exId);
+
+  if (fromZone === toZone) {
+    return {
+      seconds: 10,
+      title: `Next: ${shortName(toItem.name)}`,
+      rx: toItem.rx,
+      audioCue: 'switch'
+    };
+  }
+  if (toZone === 'rower') {
+    return {
+      seconds: 25,
+      title: 'Walk to Concept2 Rower',
+      rx: 'Strap feet in, set damper 4–5, sit tall',
+      audioCue: 'walk_rower'
+    };
+  }
+  if (toZone === 'bike') {
+    return {
+      seconds: 25,
+      title: 'Walk to Air Bike',
+      rx: 'Adjust seat height & grip handles',
+      audioCue: 'walk_bike'
+    };
+  }
+  if (toZone === 'rig') {
+    return {
+      seconds: 20,
+      title: 'Head to Pull-Up Rig / Rings',
+      rx: `Set up for ${shortName(toItem.name)}`,
+      audioCue: 'walk_rig'
+    };
+  }
+  if (toZone === 'mat') {
+    return {
+      seconds: 15,
+      title: 'Back to Floor Mat',
+      rx: `Get set for ${shortName(toItem.name)}`,
+      audioCue: 'walk_mat'
+    };
+  }
+  return {
+    seconds: 20,
+    title: `Set Up: ${shortName(toItem.name)}`,
+    rx: `Grab: ${toItem.equipment}`,
+    audioCue: 'walk_weights'
+  };
+}
+
+function makeSubItem(baseItem, subExId, customRx) {
+  const ex = EXERCISES[subExId];
+  if (!ex) return baseItem;
+  return {
+    ...baseItem,
+    exId: subExId,
+    name: ex.name,
+    equipment: ex.equipment,
+    rx: customRx,
+    cue: ex.cue,
+    scale: ex.scale,
+    rxPlus: ex.rxPlus
+  };
+}
+
+/**
+ * Expands compound slots (McGill Big 3, Band Pull-Aparts + Scap Pull-Ups, Spine Hang + Hip Stretch)
+ * into clean 1-exercise-per-screen items so the user ALWAYS knows the exact single move to do!
+ */
+function expandItemsForLiveFlow(items) {
+  const expanded = [];
+  for (const it of items) {
+    if (it.exId === 'mcgill_big3') {
+      expanded.push(
+        { item: makeSubItem(it, 'mcgill_curlup', '3 holds × 8 sec (hands under low back)'), fixedSec: 30 },
+        { item: makeSubItem(it, 'mcgill_sideplank_left', 'Hold 20 sec — Left elbow down'), fixedSec: 20 },
+        { item: makeSubItem(it, 'mcgill_sideplank_right', 'Hold 20 sec — Right elbow down'), fixedSec: 20 },
+        { item: makeSubItem(it, 'mcgill_birddog', '3 holds/side × 6–8 sec (flat back)'), fixedSec: 35 }
+      );
+    } else if (it.exId === 'shoulder_band_prep' && /scap|pull-up|kip/i.test(it.rx || '')) {
+      expanded.push(
+        { item: makeSubItem(it, 'shoulder_band_prep', '15 crisp Band Pull-Aparts'), fixedSec: 35 },
+        { item: makeSubItem(it, 'scap_pullup', '6–8 slow straight-arm Scapular Pull-Ups'), fixedSec: 30 }
+      );
+    } else if (it.exId === 'spine_decompression') {
+      expanded.push(
+        { item: makeSubItem(it, 'rig_hang', '35–45 sec relaxed Passive Hang'), fixedSec: 40 },
+        { item: makeSubItem(it, 'hip_9090', '25 sec per side — Half-Kneeling Hip Stretch'), fixedSec: 50 }
+      );
+    } else {
+      expanded.push({ item: it, fixedSec: null });
+    }
+  }
+  return expanded;
+}
+
 export function buildWorkoutTimeline(workout) {
   const segments = [];
-  const firstBlock = workout.blocks[0];
-  const firstMove = firstBlock?.items?.[0];
+  const firstExpanded = expandItemsForLiveFlow(workout.blocks[0]?.items || []);
+  const firstMove = firstExpanded[0]?.item;
 
   // Opening 5-sec Get Ready countdown
   segments.push({
@@ -28,7 +144,7 @@ export function buildWorkoutTimeline(workout) {
     title: firstMove ? shortName(firstMove.name) : 'Warm-Up',
     rx: firstMove?.rx || 'Get in position',
     equipment: firstMove?.equipment || 'Floor mat',
-    exId: firstMove?.exId || 'mcgill_big3',
+    exId: firstMove?.exId || 'mcgill_curlup',
     cue: firstMove ? cleanCue(firstMove) : 'Take a deep breath and brace your core.',
     item: firstMove || null,
     durationSec: 5,
@@ -38,15 +154,19 @@ export function buildWorkoutTimeline(workout) {
     audioExId: null
   });
 
+  let lastExId = firstMove?.exId || 'mcgill_curlup';
+
   workout.blocks.forEach((block, blockIdx) => {
     const blockLabel = BLOCK_NAMES[blockIdx] || block.title;
-    const items = block.items || [];
-    if (!items.length) return;
+    const expanded = expandItemsForLiveFlow(block.items || []);
+    if (!expanded.length) return;
+    const rawItems = block.items || [];
 
-    // Transition rest between major blocks
+    // Realistic walk & setup transition between major blocks (Blocks 2, 3, 4)
     if (blockIdx > 0) {
-      const nextFirst = items[0];
-      const restSec = blockIdx === 3 ? 20 : 35;
+      const nextFirst = expanded[0].item;
+      const tInfo = getTransitionInfo(lastExId, nextFirst);
+      const restSec = Math.max(25, tInfo.seconds);
       const doneCue =
         blockIdx === 1 ? 'warmup_done' : blockIdx === 2 ? 'strength_done' : 'conditioning_done';
       segments.push({
@@ -54,18 +174,19 @@ export function buildWorkoutTimeline(workout) {
         kind: 'rest',
         blockIdx,
         blockLabel: `Next: ${blockLabel}`,
-        title: `Set up ${shortName(nextFirst.name)}`,
-        rx: `Grab: ${nextFirst.equipment}`,
+        title: tInfo.title,
+        rx: tInfo.rx,
         equipment: nextFirst.equipment,
         exId: nextFirst.exId,
-        cue: `${blockLabel} starts next — ${block.format}`,
+        cue: `${blockLabel} starts next. Tap "Go Now" whenever you’re set!`,
         item: nextFirst,
         durationSec: restSec,
         autoAdvance: true,
-        roundLabel: `Transition to Step ${blockIdx + 1}`,
+        roundLabel: `Move to Step ${blockIdx + 1} (${blockLabel})`,
         audioCue: doneCue,
         audioExId: null
       });
+      lastExId = nextFirst.exId;
     }
 
     const t = block.timer || { mode: 'countdown', seconds: block.minutes * 60 };
@@ -76,12 +197,33 @@ export function buildWorkoutTimeline(workout) {
       const rounds = workout.totalMinutes <= 34 ? Math.max(4, Math.round(t.rounds * 0.7)) : t.rounds;
       const intervalSec = t.intervalSec;
 
-      if (intervalSec >= 150 && items.length > 1) {
+      if (intervalSec >= 150 && rawItems.length > 1) {
         for (let r = 1; r <= rounds; r++) {
-          const workEach = Math.min(50, Math.floor((intervalSec * 0.6) / items.length));
-          const restLeft = Math.max(25, intervalSec - workEach * items.length);
+          const workEach = Math.min(55, Math.floor((intervalSec * 0.55) / rawItems.length));
+          const switchEach = 15;
+          const restLeft = Math.max(30, intervalSec - workEach * rawItems.length - switchEach * (rawItems.length - 1));
 
-          items.forEach((it, idx) => {
+          rawItems.forEach((it, idx) => {
+            if (idx > 0) {
+              const tInfo = getTransitionInfo(lastExId, it);
+              segments.push({
+                id: `${block.id}-r${r}-sw${idx}`,
+                kind: 'rest',
+                blockIdx,
+                blockLabel,
+                title: tInfo.title,
+                rx: tInfo.rx,
+                equipment: it.equipment,
+                exId: it.exId,
+                cue: `Switch station — tap Go Now when ready.`,
+                item: it,
+                durationSec: Math.max(15, tInfo.seconds),
+                autoAdvance: true,
+                roundLabel: `Set ${r} of ${rounds} • Switch`,
+                audioCue: tInfo.audioCue,
+                audioExId: null
+              });
+            }
             segments.push({
               id: `${block.id}-r${r}-i${idx}`,
               kind: 'work',
@@ -95,24 +237,25 @@ export function buildWorkoutTimeline(workout) {
               item: it,
               durationSec: workEach,
               autoAdvance: true,
-              roundLabel: `Set ${r} of ${rounds} • Move ${idx + 1}/${items.length}`,
+              roundLabel: `Set ${r} of ${rounds} • Move ${idx + 1}/${rawItems.length}`,
               audioCue: null,
               audioExId: it.exId
             });
+            lastExId = it.exId;
           });
 
           if (r < rounds) {
-            const nextMove = items[0];
+            const nextMove = rawItems[0];
             segments.push({
               id: `${block.id}-r${r}-rest`,
               kind: 'rest',
               blockIdx,
               blockLabel,
-              title: 'Recover & Breathe',
-              rx: `Set ${r + 1} starts when timer hits zero`,
+              title: 'Recover & Catch Your Breath',
+              rx: `Next: Set ${r + 1} (${shortName(nextMove.name)})`,
               equipment: nextMove.equipment,
               exId: nextMove.exId,
-              cue: `Shake it out. Next up: ${shortName(nextMove.name)}.`,
+              cue: `Shake out your muscles. Tap Go Now if ready early.`,
               item: nextMove,
               durationSec: restLeft,
               autoAdvance: true,
@@ -125,8 +268,9 @@ export function buildWorkoutTimeline(workout) {
         return;
       }
 
+      // Classic 1-min / 2-min alternating EMOM
       for (let r = 0; r < rounds; r++) {
-        const it = items[r % items.length];
+        const it = rawItems[r % rawItems.length];
         segments.push({
           id: `${block.id}-m${r + 1}`,
           kind: 'work',
@@ -141,18 +285,19 @@ export function buildWorkoutTimeline(workout) {
           durationSec: intervalSec,
           autoAdvance: true,
           roundLabel: `Minute ${r + 1} of ${rounds}`,
-          audioCue: r >= items.length ? 'go' : null,
-          audioExId: r < items.length ? it.exId : null
+          audioCue: r >= rawItems.length ? 'go' : null,
+          audioExId: r < rawItems.length ? it.exId : null
         });
+        lastExId = it.exId;
       }
       return;
     }
 
-    // 2. INTERVALS
+    // 2. INTERVALS (Work / Rest with realistic station rest!)
     if (t.mode === 'intervals' && t.rounds && t.workSec) {
       const rounds = workout.totalMinutes <= 34 ? Math.max(4, Math.round(t.rounds * 0.75)) : t.rounds;
       for (let r = 0; r < rounds; r++) {
-        const it = items[r % items.length];
+        const it = rawItems[r % rawItems.length];
         segments.push({
           id: `${block.id}-int-w${r + 1}`,
           kind: 'work',
@@ -167,27 +312,29 @@ export function buildWorkoutTimeline(workout) {
           durationSec: t.workSec,
           autoAdvance: true,
           roundLabel: `Work • Round ${r + 1} of ${rounds}`,
-          audioCue: r >= items.length ? 'go' : null,
-          audioExId: r < items.length ? it.exId : null
+          audioCue: r >= rawItems.length ? 'go' : null,
+          audioExId: r < rawItems.length ? it.exId : null
         });
+        lastExId = it.exId;
 
         if (t.restSec > 0 && r < rounds - 1) {
-          const nextIt = items[(r + 1) % items.length];
+          const nextIt = rawItems[(r + 1) % rawItems.length];
+          const tInfo = getTransitionInfo(lastExId, nextIt);
           segments.push({
             id: `${block.id}-int-r${r + 1}`,
             kind: 'rest',
             blockIdx,
             blockLabel,
-            title: 'Easy Recovery',
+            title: getStationZone(lastExId) !== getStationZone(nextIt.exId) ? tInfo.title : 'Easy Recovery / Rest',
             rx: `Next: ${shortName(nextIt.name)}`,
             equipment: nextIt.equipment,
             exId: nextIt.exId,
-            cue: `Slow nasal breaths. Get ready for ${shortName(nextIt.name)}.`,
+            cue: `Slow nasal breaths. Get set for ${shortName(nextIt.name)}.`,
             item: nextIt,
-            durationSec: t.restSec,
+            durationSec: Math.max(t.restSec, tInfo.seconds),
             autoAdvance: true,
             roundLabel: `Rest • Round ${r + 1} of ${rounds}`,
-            audioCue: 'rest',
+            audioCue: getStationZone(lastExId) !== getStationZone(nextIt.exId) ? tInfo.audioCue : 'rest',
             audioExId: null
           });
         }
@@ -195,10 +342,10 @@ export function buildWorkoutTimeline(workout) {
       return;
     }
 
-    // 3. AMRAP or FOR TIME (Self-paced CrossFit WOD)
+    // 3. AMRAP or FOR TIME (Self-paced CrossFit WOD — user moves at own pace between stations!)
     if (t.mode === 'amrap' || t.mode === 'fortime') {
       const wodSec = t.seconds || totalBlockSec;
-      const firstIt = items[0];
+      const firstIt = rawItems[0];
       segments.push({
         id: `${block.id}-wod`,
         kind: 'wod',
@@ -211,42 +358,42 @@ export function buildWorkoutTimeline(workout) {
         exId: firstIt.exId,
         cue: cleanCue(firstIt),
         item: firstIt,
-        wodItems: items,
+        wodItems: rawItems,
         durationSec: wodSec,
         autoAdvance: true,
         roundLabel: t.mode === 'amrap' ? `AMRAP • ${Math.round(wodSec / 60)} min` : `For Time • ${Math.round(wodSec / 60)}m Cap`,
         audioCue: null,
         audioExId: firstIt.exId
       });
+      lastExId = rawItems[rawItems.length - 1].exId;
       return;
     }
 
-    // 4. CIRCUIT / WARM-UP / STRETCH
-    const rounds = blockIdx === 0 ? 2 : blockIdx === 3 ? (items.length === 1 ? 1 : 2) : 3;
-    const switchSec = items.length > 1 ? 10 : 0;
-    const totalSwitches = Math.max(0, rounds * items.length - 1);
-    const availableWork = Math.max(items.length * rounds * 25, totalBlockSec - totalSwitches * switchSec);
-    const workPerMove = Math.max(25, Math.min(95, Math.round(availableWork / (rounds * items.length))));
+    // 4. WARM-UP / CIRCUIT / STRETCH (1 clear move per screen + realistic station switch times!)
+    const hasMcGill = rawItems.some((x) => x.exId === 'mcgill_big3');
+    const rounds = blockIdx === 0 ? (hasMcGill ? 1 : 2) : blockIdx === 3 ? 1 : 3;
+    const defaultWork = blockIdx === 0 ? 45 : blockIdx === 3 ? 45 : 50;
 
     for (let r = 1; r <= rounds; r++) {
-      items.forEach((it, idx) => {
-        const isVeryFirst = r === 1 && idx === 0;
-        if (!isVeryFirst && switchSec > 0) {
+      expanded.forEach(({ item: it, fixedSec }, idx) => {
+        const isFirstOfBlock = r === 1 && idx === 0;
+        if (!isFirstOfBlock) {
+          const tInfo = getTransitionInfo(lastExId, it);
           segments.push({
             id: `${block.id}-r${r}-sw${idx}`,
             kind: 'rest',
             blockIdx,
             blockLabel,
-            title: shortName(it.name),
-            rx: it.rx,
+            title: tInfo.title,
+            rx: tInfo.rx,
             equipment: it.equipment,
             exId: it.exId,
-            cue: `Get set — ${cleanCue(it)}`,
+            cue: `Take your time setting up — tap "Go Now" if ready early!`,
             item: it,
-            durationSec: switchSec,
+            durationSec: tInfo.seconds,
             autoAdvance: true,
-            roundLabel: `Switch • Round ${r} of ${rounds}`,
-            audioCue: 'switch',
+            roundLabel: rounds > 1 ? `Switch • Round ${r} of ${rounds}` : 'Next Exercise',
+            audioCue: tInfo.audioCue,
             audioExId: null
           });
         }
@@ -262,12 +409,13 @@ export function buildWorkoutTimeline(workout) {
           exId: it.exId,
           cue: cleanCue(it),
           item: it,
-          durationSec: workPerMove,
+          durationSec: fixedSec || defaultWork,
           autoAdvance: true,
           roundLabel: rounds > 1 ? `Round ${r} of ${rounds}` : `${blockLabel}`,
           audioCue: r > 1 ? 'go' : null,
           audioExId: r === 1 ? it.exId : null
         });
+        lastExId = it.exId;
       });
     }
   });
@@ -285,7 +433,8 @@ export class GuidedSessionRunner {
     this.segments = [];
     this.index = 0;
     this.segRemainingMs = 0;
-    this.status = 'idle';
+    this.status = 'idle';       // 'idle' | 'running' | 'paused' | 'waiting' | 'done'
+    this.paceMode = 'auto';     // 'auto' | 'manual'
     this.lastFrame = null;
     this.rafId = null;
     this.wakeLock = null;
@@ -293,6 +442,18 @@ export class GuidedSessionRunner {
     this.wodStationIdx = 0;
     this.wodRound = 1;
     this.firedCues = new Set();
+  }
+
+  setPaceMode(mode) {
+    this.paceMode = mode === 'manual' ? 'manual' : 'auto';
+  }
+
+  vibrate(pattern) {
+    try {
+      if (navigator.vibrate) navigator.vibrate(pattern);
+    } catch {
+      // Optional haptic feedback on Android
+    }
   }
 
   load(segments, startIndex = 0) {
@@ -311,8 +472,9 @@ export class GuidedSessionRunner {
     if (this.status === 'idle' || this.status === 'done') {
       this.status = 'running';
       this.enterSegment(this.index, true);
-    } else if (this.status === 'paused') {
+    } else if (this.status === 'paused' || this.status === 'waiting') {
       this.status = 'running';
+      this.vibrate(25);
       this.voice.cueGo();
     }
     this.lastFrame = performance.now();
@@ -325,13 +487,14 @@ export class GuidedSessionRunner {
     this.status = 'paused';
     if (this.rafId) cancelAnimationFrame(this.rafId);
     this.rafId = null;
+    this.vibrate(20);
     this.voice.stopSpeech();
     this.releaseWakeLock();
     this.onUpdate?.(this.getSnapshot());
   }
 
   resume() {
-    if (this.status === 'paused') this.start();
+    if (this.status === 'paused' || this.status === 'waiting') this.start();
   }
 
   stop() {
@@ -344,19 +507,28 @@ export class GuidedSessionRunner {
 
   addSeconds(extraSec = 15) {
     this.segRemainingMs += extraSec * 1000;
+    this.vibrate(15);
     this.onUpdate?.(this.getSnapshot());
   }
 
   nextSegment() {
+    this.vibrate(20);
     if (this.index + 1 >= this.segments.length) {
       this.finishWorkout();
       return;
     }
+    const wasWaiting = this.status === 'waiting';
+    if (wasWaiting) {
+      this.status = 'running';
+      this.lastFrame = performance.now();
+    }
     this.enterSegment(this.index + 1, this.status === 'running');
     this.onSegmentChange?.(this.getSnapshot());
+    if (wasWaiting && !this.rafId) this.tick();
   }
 
   prevSegment() {
+    this.vibrate(20);
     const target = Math.max(0, this.index - 1);
     this.enterSegment(target, this.status === 'running');
     this.onSegmentChange?.(this.getSnapshot());
@@ -365,6 +537,7 @@ export class GuidedSessionRunner {
   advanceWodStation() {
     const seg = this.segments[this.index];
     if (!seg || seg.kind !== 'wod' || !seg.wodItems?.length) return;
+    this.vibrate(25);
     this.wodStationIdx++;
     if (this.wodStationIdx >= seg.wodItems.length) {
       this.wodStationIdx = 0;
@@ -407,6 +580,7 @@ export class GuidedSessionRunner {
     this.status = 'done';
     this.segRemainingMs = 0;
     this.releaseWakeLock();
+    this.vibrate([40, 40, 80]);
     this.voice.cueFinish();
     setTimeout(() => this.voice.playCue('workout_done', { interrupt: true }), 260);
     const snap = this.getSnapshot();
@@ -425,13 +599,12 @@ export class GuidedSessionRunner {
     const remSec = Math.ceil(this.segRemainingMs / 1000);
     const totalSec = seg?.durationSec || 30;
 
-    // 3-2-1 countdown chimes
     if (remSec <= 3 && remSec >= 1 && !this.firedCues.has(`tick-${remSec}`)) {
       this.firedCues.add(`tick-${remSec}`);
+      this.vibrate(15);
       this.voice.cueCountdownTick();
     }
 
-    // Halfway neural voice cue on longer work / WOD blocks
     const halfSec = Math.floor(totalSec / 2);
     if (totalSec >= 55 && remSec === halfSec && !this.firedCues.has('halfway')) {
       this.firedCues.add('halfway');
@@ -440,7 +613,6 @@ export class GuidedSessionRunner {
       }
     }
 
-    // 10-second finish strong cue
     if (totalSec >= 30 && remSec === 10 && !this.firedCues.has('ten')) {
       this.firedCues.add('ten');
       if (seg.kind === 'work' || seg.kind === 'wod') {
@@ -451,6 +623,16 @@ export class GuidedSessionRunner {
     if (this.segRemainingMs <= 0) {
       if (this.index + 1 >= this.segments.length) {
         this.finishWorkout();
+        return;
+      }
+      // In My Pace mode, pause cleanly after completing a work segment until user taps Next!
+      if (this.paceMode === 'manual' && seg.kind === 'work') {
+        this.segRemainingMs = 0;
+        this.status = 'waiting';
+        if (this.rafId) cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+        this.voice.cueRest();
+        this.onSegmentChange?.(this.getSnapshot());
         return;
       }
       this.enterSegment(this.index + 1, true);
@@ -489,10 +671,20 @@ export class GuidedSessionRunner {
     let displayExId = seg?.exId || 'goblet_squat';
     let displayCue = seg?.cue || '';
 
+    const afterSeg = this.segments[this.index + 2] || null;
     const cleanNextTitle = nextSeg ? nextSeg.title.replace(/^Next:\s*/i, '') : '';
-    let upNextText = nextSeg
-      ? `${cleanNextTitle} (${formatMMSS(nextSeg.durationSec)})`
-      : 'Workout Complete! 🎉';
+    let upNextText = 'Workout Complete! 🎉';
+    if (nextSeg) {
+      if (nextSeg.kind === 'rest' && afterSeg && afterSeg.kind !== 'rest') {
+        const afterName = afterSeg.title.replace(/^Next:\s*/i, '');
+        const isWalk = /^(Walk|Head|Back to|Grab)/i.test(nextSeg.title);
+        upNextText = isWalk
+          ? `${nextSeg.durationSec}s walk → ${afterName}`
+          : `${nextSeg.durationSec}s switch → ${afterName} (${formatMMSS(afterSeg.durationSec)})`;
+      } else {
+        upNextText = `${cleanNextTitle} (${formatMMSS(nextSeg.durationSec)})`;
+      }
+    }
 
     if (seg?.kind === 'wod' && seg.wodItems?.length) {
       activeItem = seg.wodItems[this.wodStationIdx] || seg.wodItems[0];
@@ -506,6 +698,7 @@ export class GuidedSessionRunner {
 
     return {
       status: this.status,
+      paceMode: this.paceMode,
       index: this.index,
       totalSegments: this.segments.length,
       seg,

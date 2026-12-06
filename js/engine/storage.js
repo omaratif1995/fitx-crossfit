@@ -12,6 +12,7 @@ export const DEFAULT_STATE = {
     backStatus: 'green',      // 'green' | 'yellow' | 'red'
     focus: 'auto',            // 'auto' | 'full_body' | 'legs' | 'back_pull' | 'push' | 'cardio_core'
     voiceMode: 'voice',       // 'voice' | 'beeps' | 'mute'
+    paceMode: 'auto',         // 'auto' | 'manual' (My Pace)
     soundEnabled: true
   },
   benchmarks: {
