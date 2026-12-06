@@ -1,10 +1,10 @@
-const CACHE_NAME = 'fitx-forge-v5';
+const CACHE_NAME = 'fitx-forge-v5b';
 const ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './icon.svg',
-  './css/styles.css',
+  './css/styles.css?v=5',
   './js/data/exercises.js',
   './js/data/program.js',
   './js/engine/coach.js',
@@ -13,7 +13,7 @@ const ASSETS = [
   './js/engine/timer.js',
   './js/engine/voice.js',
   './js/ui/animations.js',
-  './js/ui/app.js'
+  './js/ui/app.js?v=5'
 ];
 
 self.addEventListener('install', (event) => {
@@ -32,8 +32,9 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
+  const isCode = /\.(html|js|css)(\?|$)/i.test(event.request.url) || event.request.mode === 'navigate';
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, isCode ? { cache: 'no-cache' } : undefined)
       .then((response) => {
         if (response && response.status === 200) {
           const clone = response.clone();

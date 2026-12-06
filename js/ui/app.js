@@ -1616,7 +1616,13 @@ function openPastLogModal() {
 // SERVICE WORKER REGISTRATION & INITIAL BOOT
 // =========================================================
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('./sw.js').catch(() => {});
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swReloaded || liveSessionActive) return;
+    swReloaded = true;
+    window.location.reload();
+  });
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => {});
 }
 
 render();
