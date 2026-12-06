@@ -14,10 +14,10 @@ const baseSettings = {
   focus: 'auto'
 };
 
-// 1. Validate every exercise has an animated visual & 3-step guide
+// 1. Validate every exercise has a visual card & 3-step guide
 for (const id of Object.keys(EXERCISES)) {
   assert.ok(EXERCISE_VISUAL_MAP[id]?.steps?.length === 3, `Missing visual/steps for ${id}`);
-  assert.ok(renderExerciseAnimation(id).includes('<svg'), `Missing SVG for ${id}`);
+  assert.ok(renderExerciseAnimation(id).includes('<img'), `Missing img card for ${id}`);
 }
 
 // 2. Monday Back & Pull -> Wednesday Smart Pick avoids Back & Pull

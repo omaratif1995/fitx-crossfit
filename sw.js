@@ -1,4 +1,4 @@
-const CACHE_NAME = 'fitx-forge-v3';
+const CACHE_NAME = 'fitx-forge-v4';
 const ASSETS = [
   './',
   './index.html',

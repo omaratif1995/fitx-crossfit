@@ -20,6 +20,8 @@ class ForgeHandler(http.server.SimpleHTTPRequestHandler):
         ".mjs": "application/javascript; charset=utf-8",
         ".css": "text/css; charset=utf-8",
         ".svg": "image/svg+xml",
+        ".webp": "image/webp",
+        ".mp3": "audio/mpeg",
         ".json": "application/json; charset=utf-8",
     }
 

@@ -484,11 +484,11 @@ function cycleVoiceMode() {
   saveState(state);
   if (next === 'voice') {
     voice.unlock();
-    voice.speak('Voice coach enabled.');
-    showToast('🗣️ Voice Coach On');
+    voice.playCue('go', { interrupt: true });
+    showToast('🗣️ Natural Voice Coach On');
   } else if (next === 'beeps') {
-    voice.beep(880, 120, 0.25);
-    showToast('🔔 Beeps Only');
+    voice.cueGo();
+    showToast('🔔 Gym Chimes Only');
   } else {
     showToast('🔇 Audio Muted');
   }
@@ -556,89 +556,115 @@ function renderLivePlayer() {
           ? `<span class="pill pill-accent">🔥 WOD • Round ${snap.wodRound}</span>`
           : `<span class="pill pill-accent">⚡ ${escapeHTML(seg.roundLabel)}</span>`;
 
+  const meta = getExerciseMeta(snap.displayExId);
+  const item = snap.activeItem;
+
   mainEl.innerHTML = `
-    <div class="live-shell ${isPaused ? 'live-paused' : ''}">
-      <!-- 1. Slim Top Bar -->
-      <div class="live-topbar">
-        <button type="button" id="btn-live-exit" class="btn btn-ghost btn-sm">✕ End</button>
-        <div class="live-progress-meta">
-          <div class="live-step-text">Lv ${liveWorkout.phaseInfo.id} • ${escapeHTML(seg.blockLabel)} (${snap.index + 1}/${snap.totalSegments})</div>
-          <div class="live-total-left" id="live-total-left">${escapeHTML(snap.totalRemainingClock)} total left</div>
+    <div class="live-shell">
+      <!-- 1. Pinned Top Bar + Overall Progress -->
+      <div class="live-header-dock">
+        <div class="live-topbar">
+          <button type="button" id="btn-live-exit" class="btn btn-ghost btn-sm">✕ End</button>
+          <div class="live-progress-meta">
+            <div class="live-step-text">Lv ${liveWorkout.phaseInfo.id} • ${escapeHTML(seg.blockLabel)} (${snap.index + 1}/${snap.totalSegments})</div>
+            <div class="live-total-left" id="live-total-left">${escapeHTML(snap.totalRemainingClock)} total left</div>
+          </div>
+          <button type="button" id="btn-live-voice" class="btn btn-secondary btn-sm">${voiceIcon}</button>
         </div>
-        <button type="button" id="btn-live-voice" class="btn btn-secondary btn-sm">${voiceIcon}</button>
+        <div class="live-overall-bar">
+          <div class="live-overall-fill" id="live-overall-fill" style="width:${snap.overallPct}%"></div>
+        </div>
       </div>
 
-      <!-- 2. Overall Workout Progress -->
-      <div class="live-overall-bar">
-        <div class="live-overall-fill" id="live-overall-fill" style="width:${snap.overallPct}%"></div>
-      </div>
+      <!-- 2. Smoothly Scrollable Middle Content (fits on screen + scrolls freely if needed!) -->
+      <div class="live-scroll-area">
+        <div class="live-stage kind-${seg.kind}">
+          <div class="live-stage-head">
+            ${statusPill}
+            <div style="display:flex; gap:6px; align-items:center">
+              <span class="pill pill-cyan">${escapeHTML(item?.equipment || seg.equipment || 'Bodyweight')}</span>
+              ${item?.quickSwapIds?.length ? `<button type="button" id="btn-live-swap" class="pill pill-amber">🔄 Swap</button>` : ''}
+            </div>
+          </div>
 
-      <!-- 3. Central Stage Card (flex: 1, strictly fits inside mobile frame!) -->
-      <div class="live-stage kind-${seg.kind}">
-        <div class="live-stage-head">
-          ${statusPill}
-          <button type="button" id="btn-live-info" class="pill pill-neutral">ⓘ How-To / Swap</button>
+          <div class="live-ex-title">${escapeHTML(snap.displayTitle)}</div>
+          <div class="live-ex-rx">${escapeHTML(snap.displayRx)}</div>
+
+          ${
+            isWod && seg.wodItems?.length
+              ? `
+            <div class="wod-pills">
+              ${seg.wodItems
+                .map(
+                  (it, idx) => `<span class="wod-pill ${idx === snap.wodStationIdx ? 'active' : ''}">${idx + 1}. ${escapeHTML(it.name.split('(')[0].trim())}</span>`
+                )
+                .join('')}
+            </div>
+          `
+              : ''
+          }
+
+          <!-- Real 16:9 Start -> Finish Visual Representation -->
+          ${renderExerciseAnimation(snap.displayExId, false)}
+
+          <!-- Big Live Countdown -->
+          <div class="live-clock-row">
+            <div class="live-clock-digits" id="live-clock">${escapeHTML(snap.segClock)}</div>
+            <div class="live-seg-track">
+              <div class="live-seg-fill" id="live-seg-fill" style="width:${snap.segPct}%"></div>
+            </div>
+          </div>
         </div>
 
-        <div class="live-ex-title">${escapeHTML(snap.displayTitle)}</div>
-        <div class="live-ex-rx">${escapeHTML(snap.displayRx)}</div>
+        <!-- Always-Available Clear 3-Step Form Guide & Scaling (scroll down anytime) -->
+        <div class="live-steps-card">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:4px">
+            <span style="font-size:12px; font-weight:800; color:var(--text)">How to do it</span>
+            <span class="pill pill-green" style="font-size:10.5px; padding:3px 8px">${escapeHTML(meta.muscles)}</span>
+          </div>
+          <ol class="step-list">
+            ${meta.steps.map((s) => `<li>${escapeHTML(s)}</li>`).join('')}
+          </ol>
+          ${
+            item
+              ? `<div class="small muted" style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border)">
+                  <strong style="color:var(--green)">Easier:</strong> ${escapeHTML(item.scale)}<br/>
+                  <strong style="color:var(--accent)">Harder:</strong> ${escapeHTML(item.rxPlus)}
+                 </div>`
+              : ''
+          }
+        </div>
+      </div>
+
+      <!-- 3. Always-Visible Pinned Bottom Dock (Up Next + Controls) -->
+      <div class="live-bottom-dock">
+        <div class="up-next-bar">
+          <span class="up-next-tag">Up Next</span>
+          <span class="up-next-val">${escapeHTML(snap.upNextText)}</span>
+        </div>
 
         ${
-          isWod && seg.wodItems?.length
+          isWod
             ? `
-          <div class="wod-pills">
-            ${seg.wodItems
-              .map(
-                (it, idx) => `<span class="wod-pill ${idx === snap.wodStationIdx ? 'active' : ''}">${idx + 1}. ${escapeHTML(it.name.split('(')[0].trim())}</span>`
-              )
-              .join('')}
+          <div class="live-controls wod-mode">
+            <button type="button" id="btn-live-prev" class="ctrl-icon-btn" title="Previous">⏮</button>
+            <button type="button" id="btn-live-wod-next" class="ctrl-main-btn">✓ Done → Next Move</button>
+            <button type="button" id="btn-live-toggle" class="ctrl-icon-btn" title="Pause / Resume">${isPaused ? '▶' : '⏸'}</button>
+            <button type="button" id="btn-live-skip" class="ctrl-icon-btn" title="Finish WOD">⏭</button>
           </div>
         `
-            : ''
-        }
-
-        <div class="live-anim-wrap">
-          ${renderExerciseAnimation(snap.displayExId, false)}
-        </div>
-
-        <div class="live-clock-row">
-          <div class="live-clock-digits" id="live-clock">${escapeHTML(snap.segClock)}</div>
-          <div class="live-seg-track">
-            <div class="live-seg-fill" id="live-seg-fill" style="width:${snap.segPct}%"></div>
+            : `
+          <div class="live-controls">
+            <button type="button" id="btn-live-prev" class="ctrl-icon-btn" title="Previous step">⏮</button>
+            <button type="button" id="btn-live-toggle" class="ctrl-main-btn">
+              ${isPaused ? '▶ Resume' : '⏸ Pause'}
+            </button>
+            <button type="button" id="btn-live-plus15" class="ctrl-icon-btn" title="Add 15 seconds">+15s</button>
+            <button type="button" id="btn-live-skip" class="ctrl-icon-btn" title="Skip to next">⏭</button>
           </div>
-        </div>
-
-        <div class="live-cue-line">${escapeHTML(snap.displayCue)}</div>
+        `
+        }
       </div>
-
-      <!-- 4. Always-Visible "Up Next" Bar -->
-      <div class="up-next-bar">
-        <span class="up-next-tag">Up Next</span>
-        <span class="up-next-val">${escapeHTML(snap.upNextText)}</span>
-      </div>
-
-      <!-- 5. Thumb-Friendly Controls -->
-      ${
-        isWod
-          ? `
-        <div class="live-controls wod-mode">
-          <button type="button" id="btn-live-prev" class="ctrl-icon-btn" title="Previous">⏮</button>
-          <button type="button" id="btn-live-wod-next" class="ctrl-main-btn">✓ Done → Next Move</button>
-          <button type="button" id="btn-live-toggle" class="ctrl-icon-btn" title="Pause / Resume">${isPaused ? '▶' : '⏸'}</button>
-          <button type="button" id="btn-live-skip" class="ctrl-icon-btn" title="Finish WOD block">⏭</button>
-        </div>
-      `
-          : `
-        <div class="live-controls">
-          <button type="button" id="btn-live-prev" class="ctrl-icon-btn" title="Previous step">⏮</button>
-          <button type="button" id="btn-live-toggle" class="ctrl-main-btn">
-            ${isPaused ? '▶ Resume' : '⏸ Pause'}
-          </button>
-          <button type="button" id="btn-live-plus15" class="ctrl-icon-btn" title="Add 15 seconds">+15s</button>
-          <button type="button" id="btn-live-skip" class="ctrl-icon-btn" title="Skip to next">⏭</button>
-        </div>
-      `
-      }
     </div>
   `;
 
@@ -653,10 +679,18 @@ function renderLivePlayer() {
     renderLivePlayer();
   });
 
-  document.getElementById('btn-live-info')?.addEventListener('click', () => {
+  document.getElementById('btn-live-swap')?.addEventListener('click', () => {
     const wasRunning = runner.status === 'running';
     if (wasRunning) runner.pause();
-    openLiveExerciseInfoModal(snap, wasRunning);
+    openSwapModal(item, () => {
+      const { workout } = getCurrentRecommendationAndWorkout();
+      const prevIdx = runner.index;
+      liveWorkout = workout;
+      const newSegs = buildWorkoutTimeline(workout);
+      runner.load(newSegs, Math.min(prevIdx, newSegs.length - 1));
+      if (wasRunning) runner.start();
+      renderLivePlayer();
+    });
   });
 
   document.getElementById('btn-live-toggle')?.addEventListener('click', () => {
