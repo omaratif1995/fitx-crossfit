@@ -1618,7 +1618,7 @@ function openPastLogModal() {
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   let swReloaded = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (swReloaded || liveSessionActive) return;
+    if (swReloaded || liveActive) return;
     swReloaded = true;
     window.location.reload();
   });
