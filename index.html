@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0f17" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Simple, dynamic 30–60 min functional fitness and athletic coach for a gym rig or hotel travel." />
+  <title>Forge Athletic</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./assets/icons/apple-180.png" />
+  <link rel="stylesheet" href="./css/styles.css?v=6" />
+  <script>
+    // Chrome's "Desktop site" setting ignores the viewport line above and draws the app about 980 wide, so it looks
+    // tiny on a phone. Then enlarge the whole page until it is as wide as the phone. --z is that factor (normally 1).
+    (function () {
+      var root = document.documentElement, lastWidth = 0, z = 1;
+      function fit() {
+        var w = window.innerWidth;
+        if (w === lastWidth && z !== 1) return; // only the keyboard opened
+        lastWidth = w;
+        z = 1;
+        if (Math.min(screen.width, screen.height) < 600) {
+          if (w / screen.width > 1.15) z = w / screen.width;
+        } else if (navigator.maxTouchPoints > 1 && w >= 900 && window.innerHeight / w > 1.7) {
+          z = w / 400; // a tall touch screen that reports a computer's size
+        }
+        root.style.zoom = z === 1 ? '' : z;
+        root.style.setProperty('--z', z);
+        root.classList.toggle('phone-fit', z !== 1);
+      }
+      fit();
+      window.addEventListener('resize', fit);
+      window.addEventListener('load', fit);
+    })();
+  </script>
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Simple Clean Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="./assets/icons/icon-192.png" alt="" class="brand-logo" width="32" height="32" />
+        <div>
+          <div class="brand-title">FORGE ATHLETIC</div>
+          <div class="brand-sub" id="topbar-subtitle">Full-body training</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-phase-pill" class="pill pill-accent" type="button" title="Change difficulty level">
+          Level 1
+        </button>
+        <button id="btn-env-pill" class="pill pill-cyan" type="button" title="Switch gym or hotel equipment">
+          Gym Rig
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Dynamic View Container -->
+    <main id="main-content" class="main-content" aria-live="polite"></main>
+
+    <!-- Clean 4-Tab Bottom Navigation -->
+    <nav class="bottom-nav" aria-label="Main navigation">
+      <button class="nav-item active" data-tab="today" type="button">
+        <span class="nav-icon" aria-hidden="true">▶</span>
+        <span class="nav-label">Today</span>
+      </button>
+      <button class="nav-item" data-tab="train" type="button">
+        <span class="nav-icon" aria-hidden="true">🎛️</span>
+        <span class="nav-label">My own</span>
+      </button>
+      <button class="nav-item" data-tab="timer" type="button">
+        <span class="nav-icon" aria-hidden="true">⏱️</span>
+        <span class="nav-label">Timer</span>
+      </button>
+      <button class="nav-item" data-tab="me" type="button">
+        <span class="nav-icon" aria-hidden="true">👤</span>
+        <span class="nav-label">Me</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal Layer -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div id="modal-content" class="modal-sheet"></div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/ui/app.js?v=6"></script>
+</body>
+</html>
