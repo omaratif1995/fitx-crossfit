@@ -74,4 +74,4 @@ for (const id of Object.keys(EXERCISES)) {
   }
 }
 
-console.log('✅ ALL V2 FORGE ATHLETIC CHECKS PASSED!');
+console.log('✅ ALL V2 BEATHLETIC CHECKS PASSED!');

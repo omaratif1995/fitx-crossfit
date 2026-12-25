@@ -1,8 +1,8 @@
 {
   "id": "./index.html",
-  "name": "Forge Athletic",
-  "short_name": "Forge",
-  "description": "7-day full-body training for functional rig gyms: muscle, cardio and mobility in 30, 45 or 60 minutes.",
+  "name": "BeAthletic",
+  "short_name": "BeAthletic",
+  "description": "7-day full-body functional athleticism coach: strength, conditioning and full-joint mobility in 30, 45 or 60 minutes.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

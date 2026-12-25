@@ -1,4 +1,4 @@
-"""Local dev server for Forge Athletic with proper JS/SVG/JSON MIME types on Windows."""
+"""Local dev server for BeAthletic with proper JS/SVG/JSON MIME types on Windows."""
 import http.server
 import mimetypes
 import os
@@ -31,5 +31,5 @@ class ForgeHandler(http.server.SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     with http.server.ThreadingHTTPServer(("127.0.0.1", PORT), ForgeHandler) as httpd:
-        print(f"Forge Athletic running at http://localhost:{PORT}")
+        print(f"BeAthletic running at http://localhost:{PORT}")
         httpd.serve_forever()

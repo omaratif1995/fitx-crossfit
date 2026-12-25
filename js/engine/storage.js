@@ -75,7 +75,7 @@ export function saveState(state) {
 
 export function exportStateJSON(state) {
   const payload = {
-    app: 'forge-athletic',
+    app: 'beathletic',
     version: 1,
     exportedAt: new Date().toISOString(),
     data: state
@@ -87,7 +87,7 @@ export function importStateJSON(jsonString) {
   const parsed = JSON.parse(jsonString);
   const data = parsed && parsed.data ? parsed.data : parsed;
   if (!data || !data.settings || !Array.isArray(data.history)) {
-    throw new Error('Invalid Forge Athletic backup file.');
+    throw new Error('Invalid BeAthletic backup file.');
   }
   return {
     settings: { ...DEFAULT_STATE.settings, ...data.settings },

@@ -1,6 +1,6 @@
-# Forge Athletic
+# BeAthletic
 
-Phone app for functional cross-fitness training: open it, press Start. Installs like a native app and works completely offline.
+Phone app for functional athleticism and cross-fitness training: open it, press Start. Installs like a native app and works completely offline.
 
 ## What it does
 - **Today:** a 7-day full-body program in 30, 45 or 60 minutes. Order: short warm-up, mobility for every joint, muscle
@@ -22,8 +22,8 @@ Phone app for functional cross-fitness training: open it, press Start. Installs 
 
 ## Pictures
 **Never photos of real people.** Every picture is an original studio illustration (`1080 × 608` `.webp`) matching the Goblet
-Squat series. Origins are verified by `tests/test_fullbody.mjs` against `tools/pictures/SOURCES.json` (currently 36 studio
-illustrations and 25 3D-figure stand-ins from `tools/pictures/` while the remaining studio cards are completed).
+Squat series. Origins are verified by `tests/test_fullbody.mjs` against `tools/pictures/SOURCES.json` (currently 50 studio
+illustrations and 11 3D-figure stand-ins from `tools/pictures/` while the remaining studio cards are completed).
 
 ```bash
 # Optional stand-in generator (Git Bash + Blender 5.3 with MPFB add-on)

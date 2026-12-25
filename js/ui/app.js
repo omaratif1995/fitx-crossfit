@@ -533,7 +533,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
   installPrompt = e;
 });
 window.addEventListener('appinstalled', () => {
-  showToast('Installed. Look for Forge Athletic on your home screen.');
+  showToast('Installed. Look for BeAthletic on your home screen.');
   if (!liveActive) render();
 });
 
@@ -1625,7 +1625,7 @@ function renderMe() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `forge-athletic-backup-${getLocalDateISO()}.json`;
+    a.download = `beathletic-backup-${getLocalDateISO()}.json`;
     a.click();
     URL.revokeObjectURL(url);
     showToast('Backup downloaded');
